@@ -6,6 +6,15 @@ on:
     tags: [ "v*" ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      upload_to_release:
+        description: "Upload the APK to an existing release (manual only)"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Release tag to upload the APK to"
+        type: string
+        default: "v0.93-mods"
 
 permissions:
   contents: write
@@ -55,11 +64,15 @@ jobs:
           find android-project/app/build/outputs/apk/ -name "*.apk" -exec cp {} dist/ \;
           ls -la dist/
 
+      # Pushes and pull requests only produce a downloadable artifact.
+      # Uploading to a release is a manual decision: run this workflow
+      # manually with upload_to_release=true after testing the artifact.
       - name: Upload Unsigned APK to Release
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_to_release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v0.93-mods dist/app-release.apk#app-release-unsigned.apk --repo ${{ github.repository }} --clobber || true
+          gh release upload "${{ inputs.release_tag }}" dist/app-release.apk#app-release-unsigned.apk --repo ${{ github.repository }} --clobber
 
       - name: Upload APKs as Artifacts
         continue-on-error: true
@@ -67,4 +80,4 @@ jobs:
         with:
           name: Simpsons_HitAndRun_Mods_APK
           path: dist/*.apk
-          retention-days: 1
+          retention-days: 7
