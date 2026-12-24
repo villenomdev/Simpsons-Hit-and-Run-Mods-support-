@@ -445,10 +445,8 @@ static void EnsureModIniLoaded()
         }
         ScanModFolderForIni( s_ModsDirectory, s_ActiveMod );
     }
-    else
-    {
-        ScanModFolderForIni( s_ModsDirectory, NULL );
-    }
+    // No active mod (empty or "none") means vanilla: do not scan the
+    // mods root for a CustomFiles.ini either.
 }
 
 bool radSdlDriveGetRedirectedPath( const char* rawFileName, char* outRedirected, size_t outSize )
@@ -1116,115 +1114,14 @@ static bool SearchModInDirectory( const char* modsDir,
         return false;
     }
 
-    // 2. Check root of mods_directory with CustomFiles
-    if( CheckModCandidateWithAudio( modsDir, "CustomFiles", cname, outPath, outSize ) )
-    {
-        return true;
-    }
-
-    // 2b. Check root of mods_directory with CustomSounds
-    if( CheckModCandidateWithAudio( modsDir, "CustomSounds", cname, outPath, outSize ) )
-    {
-        return true;
-    }
-
-    // 3. Check root of mods_directory with AdditionalFiles
-    char rootAddCand[1024];
-    if( CheckModCandidate( modsDir, "AdditionalFiles", cname, rootAddCand, sizeof(rootAddCand) ) )
-    {
-        return MergeAndServeAdditionalFile( modsDir, cname, rootAddCand, outPath, outSize );
-    }
-
-    // 4. Check root of mods_directory directly
-    if( CheckModCandidateWithAudio( modsDir, NULL, cname, outPath, outSize ) )
-    {
-        return true;
-    }
-
-    // 5. Auto-discover mod subfolders in mods_directory (e.g. unzipped folders)
-    if( !scannedFlag )
-    {
-        discoveredFolders.clear();
-        DIR* dir = opendir( modsDir );
-        if( dir != NULL )
-        {
-            struct dirent* ent;
-            while( ( ent = readdir( dir ) ) != NULL )
-            {
-                if( ent->d_name[0] == '.' )
-                {
-                    continue;
-                }
-                char fullDir[1024];
-                snprintf( fullDir, sizeof(fullDir), "%s/%s", modsDir, ent->d_name );
-                struct stat entSt;
-                if( stat( fullDir, &entSt ) == 0 && S_ISDIR( entSt.st_mode ) )
-                {
-                    if( strcasecmp( ent->d_name, "CustomFiles" ) != 0 &&
-                        strcasecmp( ent->d_name, "CustomSounds" ) != 0 &&
-                        strcasecmp( ent->d_name, "AdditionalFiles" ) != 0 )
-                    {
-                        discoveredFolders.push_back( ent->d_name );
-                        LOGI("[Mods] Auto-discovered mod directory in '%s': '%s'", modsDir, ent->d_name);
-                    }
-                }
-            }
-            closedir( dir );
-        }
-        scannedFlag = true;
-    }
-
-    for( size_t i = 0; i < discoveredFolders.size(); ++i )
-    {
-        const char* folder = discoveredFolders[i].c_str();
-
-        // Check <mods_dir>/<folder>/CustomFiles/<file>
-        char sub[512];
-        snprintf( sub, sizeof(sub), "%s/CustomFiles", folder );
-        if( CheckModCandidateWithAudio( modsDir, sub, cname, outPath, outSize ) )
-        {
-            return true;
-        }
-
-        // Check <mods_dir>/<folder>/CustomSounds/<file>
-        char sndSub[512];
-        snprintf( sndSub, sizeof(sndSub), "%s/CustomSounds", folder );
-        if( CheckModCandidateWithAudio( modsDir, sndSub, cname, outPath, outSize ) )
-        {
-            return true;
-        }
-
-        // Check <mods_dir>/<folder>/<folder>/CustomFiles/<file> (double folder extraction)
-        char nestedSub[512];
-        snprintf( nestedSub, sizeof(nestedSub), "%s/%s/CustomFiles", folder, folder );
-        if( CheckModCandidateWithAudio( modsDir, nestedSub, cname, outPath, outSize ) )
-        {
-            return true;
-        }
-
-        // Check <mods_dir>/<folder>/AdditionalFiles/<file>
-        char addSub[512];
-        snprintf( addSub, sizeof(addSub), "%s/AdditionalFiles", folder );
-        if( CheckModCandidate( modsDir, addSub, cname, outPath, outSize ) )
-        {
-            return true;
-        }
-
-        // Check <mods_dir>/<folder>/<folder>/AdditionalFiles/<file>
-        char nestedAddSub[512];
-        snprintf( nestedAddSub, sizeof(nestedAddSub), "%s/%s/AdditionalFiles", folder, folder );
-        if( CheckModCandidate( modsDir, nestedAddSub, cname, outPath, outSize ) )
-        {
-            return true;
-        }
-
-        // Check <mods_dir>/<folder>/<file>
-        if( CheckModCandidateWithAudio( modsDir, folder, cname, outPath, outSize ) )
-        {
-            return true;
-        }
-    }
-
+    // No active mod configured (empty or "none"): vanilla. Do not
+    // auto-discover mod subfolders or loose files in the mods root.
+    // Auto-discovery made "Vanilla" in the options menu a lie: the
+    // first folder found in mods/ kept intercepting files, but
+    // without the mod's CustomFiles.ini path handlers or Lua being
+    // initialised (both require a selected active mod), which
+    // half-loaded mods such as Cops in Springfield and crashed on
+    // entering gameplay. A mod now loads only when selected.
     return false;
 }
 
