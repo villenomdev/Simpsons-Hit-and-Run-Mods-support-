@@ -184,23 +184,14 @@ static bool ExtractLSPAInternal( const char* archivePath, const char* targetDir,
 
         bool ExtractNode( const std::string& parentPath )
         {
-            if( isTimestamped )
-            {
-                // In timestamped format, advance curBlock until we find a Name Block (byte 0 == 2)
-                unsigned char testB[1];
-                while( (long)(curBlock * 512) < totalLength )
-                {
-                    if( fseek( fileHandle, curBlock * 512, SEEK_SET ) != 0 || fread( testB, 1, 1, fileHandle ) != 1 )
-                    {
-                        return false;
-                    }
-                    if( testB[0] == 2 )
-                    {
-                        break;
-                    }
-                    curBlock++;
-                }
-            }
+            // Do NOT scan forward for a name block starting with byte 0x02:
+            // the u16 marker before the UTF-16LE name is not always 2
+            // (e.g. "Cops in Springfield 1.1.1" has desktop.ini = 0x13,
+            // KrustEasy.con / M6dest.con = 0x06). Scanning skips those
+            // files, desynchronises every parent child count, and the
+            // walk eventually reads file data as directory entries and
+            // fails. The table is deterministic: name block, info block,
+            // plus one trailing block after each file node.
 
             // Read name block
             unsigned char nameBlock[512];
@@ -218,7 +209,12 @@ static bool ExtractLSPAInternal( const char* archivePath, const char* targetDir,
                 if( nameBlock[i + 1] != 0 ) break; // ASCII only
                 nodeName.push_back( (char)nameBlock[i] );
             }
-            if( nodeName.empty() ) return false;
+            if( nodeName.empty() )
+            {
+                LOGE( "[ModArchive] LSPA empty/invalid node name at block %u under '%s'\n",
+                      curBlock - 1, parentPath.c_str() );
+                return false;
+            }
 
             // Read info block
             unsigned char infoBlock[512];
@@ -258,10 +254,7 @@ static bool ExtractLSPAInternal( const char* archivePath, const char* targetDir,
             else
             {
                 // File
-                if( !isTimestamped )
-                {
-                    curBlock++; // In non-timestamped format, files have an extra block
-                }
+                curBlock++; // Files have one trailing block after the info block
                 uint32_t fileSize = val;
                 EnsureDirectoryRecursive( GetParentDir( outDiskPath ) );
 
