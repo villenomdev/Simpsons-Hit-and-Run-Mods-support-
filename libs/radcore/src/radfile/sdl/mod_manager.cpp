@@ -241,11 +241,13 @@ bool ModManager::SetActiveMod( const char* modName, ModProgressCallback pfnProgr
 
         if( m_persistenceCallback != NULL )
         {
-            m_persistenceCallback( "" );
+            // Persist "none", not "": empty used to mean auto-discovery,
+            // so choosing Vanilla was forgotten on the next boot.
+            m_persistenceCallback( "none" );
         }
 
         ModLoaderLua::GetInstance().Reset();
-        radSdlDriveSetModsConfig( true, m_baseModsDir, "", false );
+        radSdlDriveSetModsConfig( true, m_baseModsDir, "none", false );
 
         NotifyLog( "Mods", "Deactivated all mods (Vanilla mode active)" );
         return true;
