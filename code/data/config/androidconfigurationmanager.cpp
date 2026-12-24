@@ -475,7 +475,7 @@ void AndroidConfigurationManager::WriteConfigurationFile()
     fprintf( file, "safe_frontend=%s\n", m_safeFrontend ? "true" : "false" );
     fprintf( file, "# mods_directory: Folder path on internal storage for mods (default: /storage/emulated/0/Simpsons Hit and Run/mods)\n" );
     fprintf( file, "mods_directory=%s\n", m_modsPath );
-    fprintf( file, "# active_mod: Name of active mod folder (leave empty for auto-discovery)\n" );
+    fprintf( file, "# active_mod: Name of active mod folder (empty or none = vanilla, no mod loaded)\n" );
     fprintf( file, "active_mod=%s\n", m_activeMod );
     fprintf( file, "\n" );
     fprintf( file, "# ------------------------------------------------------------\n" );
