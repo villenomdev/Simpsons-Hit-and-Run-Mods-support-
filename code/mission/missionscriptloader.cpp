@@ -1438,9 +1438,17 @@ void MissionScriptLoader::SetMissionResetPlayerInCar( int argc, const char** arg
     if ( loc != NULL && spInstance != NULL && spInstance->mpMission != NULL )
     {
         spInstance->mpMission->SetVehicleRestart( loc );
+        // An in-car mission reset has no player locator. Clear any
+        // player restart recorded by a checkpoint during a previous
+        // attempt, otherwise ResetPlayer() takes the out-of-car
+        // branch and puts the player on foot at the stale checkpoint
+        // locator while the car/dynaload are at the mission start.
+        spInstance->mpMission->SetPlayerRestart( NULL );
     }
     else
     {
+        GameLog_Recordf( "MissionScriptLoader",
+            "SetMissionResetPlayerInCar: locator '%s' not found", argv[ 1 ] );
 #ifdef RAD_DEBUG
         char error[256];
         sprintf( error, "Can not find locator: %s\n", argv[ 1 ] );
