@@ -41,6 +41,7 @@
 #include <mission/statepropcollectible.h>
 #include <memory/srrmemory.h>
 
+#include <debug/gamelog.h>
 #include <mission/gameplaymanager.h>
 #include <render/Particles/particlemanager.h>
 #include <radmath/util.hpp>
@@ -1983,14 +1984,31 @@ bool GeometryVehicle::GetArt( const char* name)
     tCompositeDrawable* master = p3d::find<tCompositeDrawable>(name);
 	rTuneAssert( master != NULL );
 
-#ifndef FINAL
     if (master == NULL)
     {
-        char buffer [255];
-        sprintf(buffer,"Script  ERROR: Can't Find Vehicle:%s Make sure you loaded it!\n",name);
-        rTuneAssertMsg(0,buffer);
+        // Custom/mod cars whose model was never preloaded (missing
+        // LoadDisposableCar/LoadP3DFile, or a name the vanilla game does
+        // not know) used to crash here on master->Clone(). Log the name
+        // so the gamelog pinpoints it, and fall back to a known car body
+        // so the mission can continue.
+        GameLog_Recordf( "GeometryVehicle",
+                         "GetArt: no composite drawable for vehicle '%s' "
+                         "(model not loaded?), falling back to a default car body",
+                         name );
+        master = p3d::find<tCompositeDrawable>( "wiggu_v" );
+        if( master == NULL )
+        {
+            master = p3d::find<tCompositeDrawable>( "cPolice" );
+        }
+        if( master == NULL )
+        {
+            master = p3d::find<tCompositeDrawable>( "famil_v" );
+        }
+        if( master == NULL )
+        {
+            return false;
+        }
     }
-#endif
 
     mCompositeDrawable = master->Clone();
 
