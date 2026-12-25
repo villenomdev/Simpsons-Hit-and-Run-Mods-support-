@@ -49,6 +49,11 @@
 #include <Text.h>
 #include <Pure3dObject.h>
 
+#include <debug/gamelog.h>
+
+#include <p3d/camera.hpp>
+#include <p3d/drawable.hpp>
+#include <p3d/light.hpp>
 #include <p3d/sprite.hpp>
 #include <p3d/anim/cameraanimation.hpp>
 
@@ -70,6 +75,9 @@ const float HUSK_CORRECTION_SCALE = 1.0f / 0.5f;
 #endif
 
 const float VEHICLE_LOCKED_IMAGE_ALPHA = 0.5f;
+
+// Same fit radius the purchase screen uses for its 3D car preview.
+const float PHONE_BOOTH_PREVIEW_VEHICLE_RADIUS = 3.6f;
 
 const tUID CHARACTER_VEHICLE_NAMES[] =
 {
@@ -765,7 +773,6 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
     p3d::pddi->DrawSync();
 
     rAssert( m_previewImage != NULL );
-    m_previewImage->SetVisible( true );
     m_previewImage->ResetTransformation();
 
     // apply alpha to locked vehicles
@@ -782,8 +789,76 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
         }
     }
 
-    if( damageState == eHusk )
+    // Lucas' "3DPhoneBoothPreviewSupport": the active mod ships a 3D
+    // preview model for this car (see InsertPreviewObject), so show it
+    // in the page's PreviewWindow Pure3dObject exactly like the
+    // purchase screen does, instead of the missing 2D cars2D sprite.
+    // A husk still shows the generic husk sprite below.
+    //
+    tDrawable* drawable = NULL;
+    if( previewObject->use3DPreview && damageState != eHusk )
     {
+        drawable = p3d::find<tDrawable>( previewObject->nameModel );
+    }
+
+    if( drawable != NULL && m_previewWindow != NULL )
+    {
+        // hide the 2D sprite (and its default chassis silhouette)
+        //
+        m_previewImage->SetRawSprite( NULL, true );
+        m_previewImage->SetVisible( false );
+
+        m_previewWindow->SetDrawable( drawable );
+
+        // place the vehicle on the ground (y = 0) and scale it to fit
+        // the preview window, same as the purchase screen
+        //
+        rmt::Box3D box3D;
+        drawable->GetBoundingBox( &box3D );
+        m_previewWindow->SetDrawableTranslation( 0.0f, -box3D.low.y, 0.0f );
+
+        rmt::Sphere sphere;
+        drawable->GetBoundingSphere( &sphere );
+        if( sphere.radius > 0.0f )
+        {
+            m_previewWindow->SetDrawableScale(
+                PHONE_BOOTH_PREVIEW_VEHICLE_RADIUS / sphere.radius );
+        }
+
+        // pedestal camera/light scene loaded with the model
+        // (phonebg.p3d); without the camera the PreviewWindow would
+        // render from whatever camera its stub resource left behind
+        //
+        tCamera* camera = p3d::find<tCamera>( "Pedestal_Camera" );
+        if( camera != NULL )
+        {
+            m_previewWindow->SetCamera( camera );
+        }
+
+        tLightGroup* lightGroup =
+            p3d::find<tLightGroup>( "Pedestal_LightGroup" );
+        if( lightGroup != NULL && lightGroup->GetNumLights() > 0 &&
+            lightGroup->GetLight( 0 ) != NULL )
+        {
+            m_previewWindow->SetDefaultLight( lightGroup->GetLight( 0 ) );
+        }
+
+        GameLog_Recordf( "PhoneBoothPreview",
+                         "car='%s' showing=mod-3d drawable='%s' "
+                         "camera=%s light=%s",
+                         previewObject->name,
+                         previewObject->nameModel,
+                         camera != NULL ? "Pedestal_Camera" : "none",
+                         lightGroup != NULL ? "Pedestal_LightGroup"
+                                            : "none" );
+    }
+    else if( damageState == eHusk )
+    {
+        m_previewImage->SetVisible( true );
+        if( m_previewWindow != NULL )
+        {
+            m_previewWindow->SetDefaultLight( NULL );
+        }
         m_previewImage->ScaleAboutCenter( HUSK_CORRECTION_SCALE );
 
         // show generic husk
@@ -792,6 +867,25 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
     }
     else
     {
+        m_previewImage->SetVisible( true );
+        if( m_previewWindow != NULL )
+        {
+            m_previewWindow->SetDefaultLight( NULL );
+        }
+
+        if( previewObject->use3DPreview )
+        {
+            // mod 3D model was requested but its drawable was not in
+            // the loaded file; fall back to the 2D sprite lookup below
+            // (which shows the silhouette if that is missing too)
+            //
+            GameLog_Recordf( "PhoneBoothPreview",
+                             "car='%s' showing=fallback-2d "
+                             "drawable='%s' not found",
+                             previewObject->name,
+                             previewObject->nameModel );
+        }
+
         // search for 2D image(s) in inventory
         //
         char name[ 64 ];

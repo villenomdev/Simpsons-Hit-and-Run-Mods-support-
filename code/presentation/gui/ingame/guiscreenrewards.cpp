@@ -21,6 +21,7 @@
 #include <presentation/gui/guimenu.h>
 #include <presentation/gui/guitextbible.h>
 
+#include <debug/gamelog.h>
 #include <memory/srrmemory.h>
 #include <mission/gameplaymanager.h>
 #include <mission/rewards/rewardsmanager.h>
@@ -57,6 +58,21 @@ const float LIGHT_OPEN_CLOSE_TRANSITION_TIME = 500.0f; // in msec
 
 const char* PHONE_BOOTH_3DMODEL_CARS_DIR = "art\\frontend\\dynaload\\cars\\";
 const char* PHONE_BOOTH_2DMODEL_CARS_DIR = "art\\frontend\\dynaload\\images\\cars2D\\";
+
+// Pedestal camera/lights for the 3D phone booth preview. This is the
+// same scene the purchase screen loads as rewardbg.p3d; the phone booth
+// page's RewardBG/PreviewWindow elements reference it as "phonebg" /
+// "3Dmodel" with camera "Pedestal_Camera", but the vanilla phone booth
+// code never loaded it because it only showed 2D cars2D sprites.
+const char* PHONE_BOOTH_PREVIEW_BGD =
+    "art\\frontend\\scrooby\\resource\\pure3d\\phonebg.p3d";
+
+// Defined in libs/radcore/src/radfile/sdl/sdldrive.cpp. Resolves a
+// game-relative path inside the active mod (CustomFiles etc.) and
+// returns false in vanilla / when the mod does not ship the file.
+extern bool radSdlDriveFindModFile( const char* rawFileName,
+                                    char* outPath,
+                                    size_t outSize );
 
 //===========================================================================
 // PhoneBoothStars::
@@ -522,6 +538,7 @@ IGuiScreenRewards::InsertPreviewObject( PreviewObject* previewObjects,
                     strcpy( previewObjects[ j + 1 ].nameModel, previewObjects[ j ].nameModel );
                     strcpy( previewObjects[ j + 1 ].filenameModel, previewObjects[ j ].filenameModel );
                     previewObjects[ j + 1 ].isUnlocked = previewObjects[ j ].isUnlocked;
+                    previewObjects[ j + 1 ].use3DPreview = previewObjects[ j ].use3DPreview;
                     previewObjects[ j + 1 ].pReward = previewObjects[ j ].pReward;
                 }
 
@@ -540,15 +557,57 @@ IGuiScreenRewards::InsertPreviewObject( PreviewObject* previewObjects,
     strncpy( previewObjects[ newSlot ].filename, pReward->GetFile(),
              sizeof( previewObjects[ newSlot ].filename ) );
 
+    previewObjects[ newSlot ].use3DPreview = false;
+
     if( m_ID == GUI_SCREEN_ID_PHONE_BOOTH )
     {
-        // use 2D images for phone booth
-        //
         strcpy( previewObjects[ newSlot ].nameModel, pReward->GetName() );
 
-        sprintf( previewObjects[ newSlot ].filenameModel, "%s%s",
-                 PHONE_BOOTH_2DMODEL_CARS_DIR,
+        // Lucas' Mod Launcher "3DPhoneBoothPreviewSupport" hack: mods
+        // ship a 3D preview model per car in
+        // CustomFiles/art/frontend/dynaload/cars/<car>.p3d instead of a
+        // 2D sprite in art/frontend/dynaload/images/cars2D/. The vanilla
+        // phone booth only ever loaded the 2D sprite, so mod cars (which
+        // have no cars2D sprite) showed just the black chassis
+        // silhouette. When the active mod ships the 3D model, preview
+        // that through the page's PreviewWindow Pure3dObject, the same
+        // way the purchase screen previews cars. Otherwise keep the
+        // vanilla 2D sprite path unchanged (vanilla included: with no
+        // active mod the probe always fails).
+        //
+        char modModelPath[ 160 ];
+        char foundPath[ 1024 ];
+        sprintf( modModelPath, "art/frontend/dynaload/cars/%s.p3d",
                  pReward->GetName() );
+
+        if( radSdlDriveFindModFile( modModelPath,
+                                    foundPath,
+                                    sizeof( foundPath ) ) )
+        {
+            previewObjects[ newSlot ].use3DPreview = true;
+
+            sprintf( previewObjects[ newSlot ].filenameModel, "%s%s.p3d",
+                     PHONE_BOOTH_3DMODEL_CARS_DIR,
+                     pReward->GetName() );
+
+            GameLog_Recordf( "PhoneBoothPreview",
+                             "car='%s' source=mod-3d path='%s'",
+                             pReward->GetName(),
+                             previewObjects[ newSlot ].filenameModel );
+        }
+        else
+        {
+            // use 2D images for phone booth
+            //
+            sprintf( previewObjects[ newSlot ].filenameModel, "%s%s",
+                     PHONE_BOOTH_2DMODEL_CARS_DIR,
+                     pReward->GetName() );
+
+            GameLog_Recordf( "PhoneBoothPreview",
+                             "car='%s' source=vanilla-2d path='%s.p3d'",
+                             pReward->GetName(),
+                             previewObjects[ newSlot ].filenameModel );
+        }
     }
     else
     {
@@ -774,7 +833,30 @@ IGuiScreenRewards::Load3DModel( const PreviewObject* previewObject )
 
     rAssert( previewObject != NULL );
 
-    if( m_ID == GUI_SCREEN_ID_PHONE_BOOTH )
+    if( m_ID == GUI_SCREEN_ID_PHONE_BOOTH && previewObject->use3DPreview )
+    {
+        // 3DPhoneBoothPreviewSupport: load the mod's 3D preview model
+        // (resolved through the mod file interception, like every other
+        // CustomFiles art load) plus the pedestal camera/light scene.
+        // Both go into the rewards section, which Unload3DModel clears
+        // on every selection change, so the small phonebg scene is
+        // reloaded with each car. There is no damaged (D-suffix) 3D
+        // variant in this scheme; a damaged car previews the normal
+        // model and the husk state still shows the husk sprite.
+        //
+        GetLoadingManager()->AddRequest( FILEHANDLER_PURE3D,
+                                         previewObject->filenameModel,
+                                         GMA_LEVEL_OTHER,
+                                         REWARDS_INVENTORY_SECTION,
+                                         REWARDS_INVENTORY_SECTION );
+
+        GetLoadingManager()->AddRequest( FILEHANDLER_PURE3D,
+                                         PHONE_BOOTH_PREVIEW_BGD,
+                                         GMA_LEVEL_OTHER,
+                                         REWARDS_INVENTORY_SECTION,
+                                         REWARDS_INVENTORY_SECTION );
+    }
+    else if( m_ID == GUI_SCREEN_ID_PHONE_BOOTH )
     {
         char filename[ 160 ];
 

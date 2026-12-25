@@ -44,6 +44,9 @@ struct PreviewObject
     char filenameModel[ 128 ];  // model filename
 
     bool isUnlocked : 1;        // unlocked flag
+    bool use3DPreview : 1;      // phone booth: preview filenameModel as a
+                                // 3D model instead of a 2D cars2D sprite
+                                // (Lucas' 3DPhoneBoothPreviewSupport)
     Reward* pReward;            // reference to reward object
 };
 
