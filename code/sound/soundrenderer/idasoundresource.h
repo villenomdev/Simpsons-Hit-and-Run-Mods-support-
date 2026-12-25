@@ -129,6 +129,9 @@ struct IDaSoundResource : public IDaSoundResourceData
 
     virtual void GetFileNameAt( unsigned int index, char* buffer, unsigned int max ) = 0;
     virtual void GetFileKeyAt( unsigned int index, char* buffer, unsigned int max ) = 0;
+    // Pathname for files added by a mod sound script (so the mod file
+    // lookup and .ogg transcoding run), hash key string otherwise.
+    virtual void GetFilePathOrKeyAt( unsigned int index, char* buffer, unsigned int max ) = 0;
     //
     // Get parameters set in IDaSoundResourceData
     //
