@@ -110,6 +110,12 @@
 
 #include <contexts/context.h>
 #include <render/DSG/StatePropDSG.h>
+#include <debug/gamelog.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern bool radSdlDriveFindModFile( const char* rawFileName, char* outPath, size_t outSize );
 
 #ifdef RAD_ANDROID
 #include <input/touch/touchcontextresolver.h>
@@ -140,6 +146,68 @@ static CarPurchaseDialogueStuff s_carPurchaseConvNames[] =
     { ::radMakeKey32( "swine" ),     tEntity::MakeUID( "reward_kearney" ) },
     { 0, tEntity::MakeUID( "zombie" ) }   // No conversation for zombies
 };
+
+
+// Lucas' Mod Launcher "CustomShopSupport" hack: a mod can replace the
+// car-shop conversation/seller for a level in CustomShopSupport.xml, e.g.
+//   <CarShop Level="1" Conversation="" Character="reward_loushop" />
+// An empty Conversation means "no conversation, open the shop directly".
+// Without this, the port used the vanilla table below: in Cops in
+// Springfield level 1 the second shop NPC (Lou, "loushop") triggered the
+// vanilla "plowking" conversation with seller "reward_barney", who does
+// not exist in the mod, and MakeCharactersFaceEachOther dereferenced the
+// NULL character and crashed the game.
+static bool LoadCustomCarShopOverride( int level, radKey32* convName, radInt64* sellerName )
+{
+    char xmlPath[ 1024 ];
+    if( !radSdlDriveFindModFile( "CustomShopSupport.xml", xmlPath, sizeof( xmlPath ) ) )
+    {
+        return false;
+    }
+    FILE* fp = fopen( xmlPath, "r" );
+    if( fp == NULL )
+    {
+        return false;
+    }
+    bool found = false;
+    char line[ 512 ];
+    while( fgets( line, sizeof( line ), fp ) != NULL )
+    {
+        if( strstr( line, "<CarShop" ) == NULL )
+        {
+            continue;
+        }
+        const char* levelAttr = strstr( line, "Level=\"" );
+        if( levelAttr == NULL || atoi( levelAttr + 7 ) != level + 1 )
+        {
+            continue;
+        }
+        char conv[ 128 ] = { 0 };
+        char character[ 128 ] = { 0 };
+        const char* convAttr = strstr( line, "Conversation=\"" );
+        if( convAttr != NULL )
+        {
+            sscanf( convAttr + 14, "%127[^\"]", conv );
+        }
+        const char* charAttr = strstr( line, "Character=\"" );
+        if( charAttr != NULL )
+        {
+            sscanf( charAttr + 11, "%127[^\"]", character );
+        }
+        *convName = ( conv[ 0 ] != '\0' ) ? ::radMakeKey32( conv ) : 0;
+        if( character[ 0 ] != '\0' )
+        {
+            *sellerName = tEntity::MakeUID( character );
+        }
+        GameLog_Recordf( "CustomShopSupport",
+            "CarShop level=%d conversation='%s' character='%s'",
+            level + 1, conv, character );
+        found = true;
+        break;
+    }
+    fclose( fp );
+    return found;
+}
 
 struct AnimSwitchSoundData
 {
@@ -4653,18 +4721,34 @@ bool PurchaseCar::OnButtonPressed( Character* pCharacter )
         level = gameplayMgr->GetCurrentLevelIndex() - RenderEnums::L1;
         rAssert( ( level >= 0 ) && ( level <= 7 ) );
 
-        if( s_carPurchaseConvNames[level].convName != 0 )
+        radKey32 convName = s_carPurchaseConvNames[level].convName;
+        radInt64 sellerName = s_carPurchaseConvNames[level].sellerName;
+        LoadCustomCarShopOverride( level, &convName, &sellerName );
+
+        // If the seller character does not exist (mod replaced the
+        // vanilla seller without a CustomShopSupport entry), skip the
+        // conversation instead of dereferencing NULL characters.
+        if( convName != 0 &&
+            GetCharacterManager()->GetCharacterByName( sellerName ) == NULL )
+        {
+            GameLog_Recordf( "CustomShopSupport",
+                "Car shop seller character not found for level %d, opening shop without conversation",
+                level + 1 );
+            convName = 0;
+        }
+
+        if( convName != 0 )
         {
             #ifdef RAD_ANDROID
                 TouchContextResolver::GetInstance().SetPurchaseRewardConversationActive( true );
             #endif
             DialogEventData data;
 
-            data.dialogName = s_carPurchaseConvNames[level].convName;
+            data.dialogName = convName;
 
             rAssert( pCharacter != NULL );
 
-            data.charUID1 = s_carPurchaseConvNames[level].sellerName;
+            data.charUID1 = sellerName;
             data.charUID2 = pCharacter->GetUID();
 
             GetEventManager()->TriggerEvent( EVENT_CONVERSATION_INIT_DIALOG, &data );
@@ -4675,9 +4759,10 @@ bool PurchaseCar::OnButtonPressed( Character* pCharacter )
             //
             Character* c0 = GetCharacterManager()->GetCharacterByName( data.charUID1 );
             Character* c1 = GetCharacterManager()->GetCharacterByName( data.charUID2 );
-            rAssertMsg( c0 != NULL, "Character's name is incorrect" );
-            rAssertMsg( c1 != NULL, "Character's name is incorrect" );
-            GetPresentationManager()->MakeCharactersFaceEachOther( c0, c1 );
+            if( c0 != NULL && c1 != NULL )
+            {
+                GetPresentationManager()->MakeCharactersFaceEachOther( c0, c1 );
+            }
 
             CGuiScreenLetterBox::SuppressAcceptCancelButtons();
             CGuiScreenLetterBox::ForceOpen();
