@@ -88,17 +88,19 @@ const float PHONE_BOOTH_PREVIEW_YAW_RADIANS = 1.5707963f; // +90 degrees
 
 // Horizontal centering of the mod 3D preview between the booth's
 // left/right arrows. The PreviewWindow view is not centred on the
-// arrows' midpoint: measured on device frames (960 px wide, arrows
-// at x~191 and x~562, midpoint x~376), the unshifted car centre sat
-// at x~328, about 48 px left of centre, and the round-9 shift of
-// 1.05 world units moved it a further ~30 px left (x~297), i.e.
-// roughly 29 px per world unit and the opposite direction to the
-// one intended. Screen right is world +X here: the Pedestal_Camera
-// looks towards +Z with +Y up, and after the +90 degree yaw the
-// nose (+Z) points along +X and faces right on screen, as seen on
-// device. So the model's bounding-box centre is placed at this
-// positive world X instead of 0 (48 px / 29 px per unit ~ 1.65).
-const float PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X = 1.65f;
+// arrows' midpoint. Screen right is world +X here: the
+// Pedestal_Camera looks towards +Z with +Y up, and after the
+// +90 degree yaw the nose (+Z) points along +X and faces right on
+// screen, as seen on device, so the model's bounding-box centre
+// is placed at this positive world X instead of 0. Calibration
+// from the build-87 device screenshot (2048 px wide): arrows at
+// x~408 and x~1199 (midpoint x~804), Ferrini spanning x~595-1183
+// (centre x~889, ~86 px right of the midpoint) with the user's
+// mark for the rear at x~502, i.e. a ~90 px shift left is wanted.
+// The Ferrini's scaled length is 6.70 world units spanning 588 px,
+// about 88 px per world unit, so the offset drops by ~1.0 from
+// the round-10 value: 1.65 - 1.00 = 0.65.
+const float PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X = 0.65f;
 
 const tUID CHARACTER_VEHICLE_NAMES[] =
 {
@@ -863,9 +865,9 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
         // previewScale * (boxCentreZ + translateZ) in world X, and
         // solving for PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X gives the
         // translateZ below. (Round 9 used a negative offset on the
-        // mistaken assumption that screen right was -X; on device
-        // that moved the car ~30 px further left.) Centring on the
-        // bounding box (not the
+        // mistaken assumption that screen right was -X, moving the
+        // car further left; round 10 overshot to the right.)
+        // Centring on the bounding box (not the
         // model origin) also handles models whose origin is not at
         // mid-length, e.g. the tank.
         //
