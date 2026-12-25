@@ -69,6 +69,7 @@ FePure3dObject::FePure3dObject
     m_drawableTranslateY( 0.0f ),
     m_drawableTranslateZ( 0.0f ),
     m_drawableScale( 1.0f ),
+    m_drawableRotationY( 0.0f ),
     m_alreadyRendered( false ),
     m_colourWriteEnabled( true ),
     m_clearDepthBufferEnabled( false ),
@@ -484,6 +485,13 @@ void FePure3dObject::Render()
     // apply any drawable transformations
     //
     p3d::stack->Scale( m_drawableScale );
+    if( m_drawableRotationY != 0.0f )
+    {
+        // yaw about the model's own origin (ground offset below is
+        // along Y, so it is unaffected by the rotation)
+        //
+        p3d::stack->RotateY( m_drawableRotationY );
+    }
     p3d::stack->Translate( m_drawableTranslateX, m_drawableTranslateY, m_drawableTranslateZ );
 
     // draw the damn thing!

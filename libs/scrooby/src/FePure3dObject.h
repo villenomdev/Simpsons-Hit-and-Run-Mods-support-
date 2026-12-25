@@ -90,6 +90,11 @@ class FePure3dObject :
 
         void SetDrawableScale( float scale ) { m_drawableScale = scale; }
 
+        void SetDrawableRotationY( float yawRadians )
+        {
+            m_drawableRotationY = yawRadians;
+        }
+
         void SetColourWrite( bool enable ) { m_colourWriteEnabled = enable; }
         void SetClearDepthBuffer( bool enable ) { m_clearDepthBufferEnabled = enable; }
         void SetZBufferEnabled( bool enable ) { m_zbufferEnabled = enable; }
@@ -139,6 +144,7 @@ class FePure3dObject :
         float m_drawableTranslateZ;
 
         float m_drawableScale;
+        float m_drawableRotationY;
 
         bool m_alreadyRendered : 1;
         bool m_colourWriteEnabled : 1;
