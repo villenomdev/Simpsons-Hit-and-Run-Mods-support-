@@ -79,6 +79,13 @@ const float VEHICLE_LOCKED_IMAGE_ALPHA = 0.5f;
 // Same fit radius the purchase screen uses for its 3D car preview.
 const float PHONE_BOOTH_PREVIEW_VEHICLE_RADIUS = 3.6f;
 
+// Yaw for the mod 3D preview model. Car models are authored nose
+// towards +Z, and the phonebg Pedestal_Camera sits on the -Z axis
+// looking towards +Z, so with no rotation the booth showed the rear
+// of the car. A quarter turn about Y presents the side profile, like
+// the vanilla 2D cars2D sprite (nose pointing left on screen).
+const float PHONE_BOOTH_PREVIEW_YAW_RADIANS = 1.5707963f; // +90 degrees
+
 const tUID CHARACTER_VEHICLE_NAMES[] =
 {
     tEntity::MakeUID( "apu_v" ),
@@ -810,6 +817,12 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
 
         m_previewWindow->SetDrawable( drawable );
 
+        // side profile instead of the rear view the unrotated model
+        // gives the Pedestal_Camera (see PHONE_BOOTH_PREVIEW_YAW_RADIANS)
+        //
+        m_previewWindow->SetDrawableRotationY(
+            PHONE_BOOTH_PREVIEW_YAW_RADIANS );
+
         // place the vehicle on the ground (y = 0) and scale it to fit
         // the preview window, same as the purchase screen
         //
@@ -845,7 +858,7 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
 
         GameLog_Recordf( "PhoneBoothPreview",
                          "car='%s' showing=mod-3d drawable='%s' "
-                         "camera=%s light=%s",
+                         "camera=%s light=%s yaw=90",
                          previewObject->name,
                          previewObject->nameModel,
                          camera != NULL ? "Pedestal_Camera" : "none",
@@ -858,6 +871,7 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
         if( m_previewWindow != NULL )
         {
             m_previewWindow->SetDefaultLight( NULL );
+            m_previewWindow->SetDrawableRotationY( 0.0f );
         }
         m_previewImage->ScaleAboutCenter( HUSK_CORRECTION_SCALE );
 
@@ -871,6 +885,7 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
         if( m_previewWindow != NULL )
         {
             m_previewWindow->SetDefaultLight( NULL );
+            m_previewWindow->SetDrawableRotationY( 0.0f );
         }
 
         if( previewObject->use3DPreview )
