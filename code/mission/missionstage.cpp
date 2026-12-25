@@ -31,6 +31,7 @@
 #include <meta/zoneeventlocator.h>
 #include <meta/carstartlocator.h>
 
+#include <debug/gamelog.h>
 #include <mission/gameplaymanager.h>
 #include <mission/missionmanager.h>
 #include <mission/missionstage.h>
@@ -408,6 +409,22 @@ void MissionStage::AddVehicle(  Vehicle* vehicle,
 
     rAssert( mNumVehicles < MAX_VEHICLES );        
     
+    // A mod script can reference a vehicle that failed to be created
+    // (unknown/custom car name, full mission vehicle slots, ...).
+    // Dereferencing it below crashes the game; log and skip instead.
+    if( vehicle == NULL )
+    {
+        GameLog_Recordf( "MissionStage",
+                         "AddVehicle: NULL vehicle (ainame='%s'), stage vehicle skipped",
+                         ainame != NULL ? ainame : "(null)" );
+        MEMTRACK_POP_GROUP( "MissionStage" );
+        return;
+    }
+    if( ainame == NULL )
+    {
+        ainame = "";
+    }
+
     GameMemoryAllocator gma = GetGameplayManager()->GetCurrentMissionHeap();
     
     int i;
