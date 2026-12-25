@@ -54,6 +54,7 @@
 
 #include <memory/srrmemory.h>
 
+#include <debug/gamelog.h>
 #include <debug/profiler.h>
 
 #include <contexts/context.h>
@@ -412,6 +413,26 @@ void Mission::Initialize( GameMemoryAllocator heap)
 void Mission::Finalize()
 {
     SetToStage( -1 );
+
+    // The mission script is re-parsed after Finalize() on every
+    // SetCurrentMission(), including a retry of the same mission.
+    // Restart/checkpoint state recorded during the previous attempt
+    // must not leak into the fresh parse: the script only overwrites
+    // the fields it sets (e.g. SetMissionResetPlayerInCar sets the
+    // vehicle restart but not the player restart), so a stale
+    // checkpoint player locator would survive next to the script's
+    // reset stage/dynaload and ResetPlayer() would mix the two,
+    // putting the player on foot at the checkpoint while the car
+    // and the loaded zones are at the mission start.
+    mVehicleRestart = NULL;
+    mPlayerRestart = NULL;
+    mResetToStage = 0;
+    mInitPedGroupId = 0;
+    if ( mDynaloadLoc != NULL )
+    {
+        mDynaloadLoc->Release();
+        mDynaloadLoc = NULL;
+    }
 
     //chuck adding draw synch I hope to fix the level 5 m1 crash when user aborts missions.
     p3d::pddi->DrawSync();
@@ -1531,12 +1552,21 @@ void Mission::ResetPlayer()
 
     if ( mPlayerRestart == NULL || IsRaceMission() )
     {
+        // In-car reset (SetMissionResetPlayerInCar): the car has been
+        // placed at the restart locator above; seat the player in it.
+        // Do not RelocateAndReset() the player first: that switches
+        // him to the on-foot (loco) transform at the locator, and
+        // PutCharacterInCar() then early-outs when he is already
+        // flagged in-car in the same vehicle, leaving him standing
+        // at the locator instead of seated.
         rmt::Vector pos( 0.0f, 0.0f, 0.0f );
+        float rotation = 0.0f;
         bool hasPos = false;
 
         if( mVehicleRestart != NULL )
         {
             mVehicleRestart->GetLocation( &pos );
+            rotation = mVehicleRestart->GetRotation();
             hasPos = true;
         }
         else if( mPlayerRestart != NULL )
@@ -1549,36 +1579,74 @@ void Mission::ResetPlayer()
             // Fallback: search for start locator in Pure3D inventory
             CarStartLocator* anyLoc = p3d::find<CarStartLocator>( "level_carstart" );
             if( anyLoc == NULL ) anyLoc = p3d::find<CarStartLocator>( "level1_carstart" );
+            if( anyLoc == NULL ) anyLoc = p3d::find<CarStartLocator>( "level2_carstart" );
             if( anyLoc != NULL )
             {
                 anyLoc->GetLocation( &pos );
+                rotation = anyLoc->GetRotation();
                 hasPos = true;
             }
         }
 
-        if( player != NULL && hasPos )
+        GameLog_Recordf( "Mission",
+            "ResetPlayer in-car: stage=%d resetToStage=%d vehicleRestart=%s pos=(%.1f,%.1f,%.1f) car=%s",
+            mCurrentStage, mResetToStage,
+            mVehicleRestart != NULL ? "set" : "null",
+            pos.x, pos.y, pos.z,
+            car != NULL ? "set" : "null" );
+
+        if( player != NULL && car != NULL && !car->mVehicleDestroyed )
         {
-            player->RelocateAndReset( pos, 0, true );
-            if ( car != NULL && !car->mVehicleDestroyed )
+            if( GetAvatarManager() != NULL )
             {
-                if( GetAvatarManager() != NULL )
-                {
-                    GetAvatarManager()->PutCharacterInCar( player, car );
-                }
+                GetAvatarManager()->PutCharacterInCar( player, car );
+                // PutCharacterInCar() early-outs if the player is
+                // already flagged in-car in this vehicle; make sure
+                // the transform follows the car either way.
+                player->UpdateTransformToInCar();
             }
         }
-    }
-    else 
-    {
-        if( player != NULL && mPlayerRestart != NULL )
+        else if( player != NULL && hasPos )
         {
-            GetGameplayManager()->PlaceCharacterAtLocator( player, mPlayerRestart );
-            if( GetAvatarManager() != NULL )
+            // No usable car: leave the player on foot at the locator.
+            player->RelocateAndReset( pos, rotation, true );
+            if( GetAvatarManager() != NULL && car != NULL )
             {
                 GetAvatarManager()->PutCharacterOnGround( player, car );
             }
+            else
+            {
+                player->SetInCar( false );
+            }
         }
-    }    
+    }
+    else
+    {
+        // Out-of-car reset (SetMissionResetPlayerOutCar /
+        // SetCheckpointResetPlayerOutCar).
+        rmt::Vector pos( 0.0f, 0.0f, 0.0f );
+        if( mPlayerRestart != NULL )
+        {
+            mPlayerRestart->GetLocation( &pos );
+        }
+        GameLog_Recordf( "Mission",
+            "ResetPlayer out-car: stage=%d resetToStage=%d playerPos=(%.1f,%.1f,%.1f) car=%s",
+            mCurrentStage, mResetToStage, pos.x, pos.y, pos.z,
+            car != NULL ? "set" : "null" );
+
+        if( player != NULL && mPlayerRestart != NULL )
+        {
+            GetGameplayManager()->PlaceCharacterAtLocator( player, mPlayerRestart );
+            if( GetAvatarManager() != NULL && car != NULL )
+            {
+                GetAvatarManager()->PutCharacterOnGround( player, car );
+            }
+            else
+            {
+                player->SetInCar( false );
+            }
+        }
+    }
 
     if( GetEventManager() != NULL )
     {
