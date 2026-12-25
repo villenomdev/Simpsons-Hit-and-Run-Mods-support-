@@ -257,6 +257,24 @@ IGuiScreenRewards::IGuiScreenRewards( Scrooby::Screen* pScreen,
     }
 #endif
 
+#ifdef RAD_ANDROID
+    // The PC assets label this "[F1] Show Stats". On Android hide the
+    // keyboard sprite and label it for touch/gamepad instead.
+    if( m_statsOverlayButton != NULL )
+    {
+        Scrooby::Sprite* icon = m_statsOverlayButton->GetSprite( "ToggleView" );
+        if( icon != NULL )
+        {
+            icon->SetVisible( false );
+        }
+    }
+    if( m_statsOverlayButtonLabel != NULL )
+    {
+        m_statsOverlayButtonLabel->SetString( 0, "[TAP] Show Stats" );
+        m_statsOverlayButtonLabel->SetString( 1, "[TAP] Hide Stats" );
+    }
+#endif
+
     // get vehicle star ratings
     //
     for( int i = 0; i < NUM_VEHICLE_RATINGS; i++ )
