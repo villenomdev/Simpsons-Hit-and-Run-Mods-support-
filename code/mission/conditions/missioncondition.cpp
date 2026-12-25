@@ -295,6 +295,39 @@ bool InsideTriggerCondition::IsClose()
 }
 
 //=============================================================================
+// HitAndRunCaughtCondition
+//=============================================================================
+
+HitAndRunCaughtCondition::HitAndRunCaughtCondition()
+{
+    SetType( COND_HIT_AND_RUN_CAUGHT );
+}
+
+HitAndRunCaughtCondition::~HitAndRunCaughtCondition()
+{
+}
+
+void HitAndRunCaughtCondition::OnInitialize()
+{
+    GetEventManager()->AddListener( this, EVENT_HIT_AND_RUN_CAUGHT );
+}
+
+void HitAndRunCaughtCondition::OnFinalize()
+{
+    GetEventManager()->RemoveListener( this, EVENT_HIT_AND_RUN_CAUGHT );
+}
+
+void HitAndRunCaughtCondition::HandleEvent( EventEnum id, void* pEventData )
+{
+    if( id == EVENT_HIT_AND_RUN_CAUGHT )
+    {
+        SetIsViolated( true );
+        SetFailedHitNRun( true );
+    }
+    MissionCondition::HandleEvent( id, pEventData );
+}
+
+//=============================================================================
 // DestroyCarsCondition
 //=============================================================================
 DestroyCarsCondition::DestroyCarsCondition() :
