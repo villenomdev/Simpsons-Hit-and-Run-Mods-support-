@@ -1605,6 +1605,14 @@ void Mission::ResetPlayer()
                 // the transform follows the car either way.
                 player->UpdateTransformToInCar();
             }
+            // A busted retry respawns in the same car that
+            // HitnRunManager made unresponsive (gas/brake disabled);
+            // PutCharacterInCar early-outs for the same vehicle, so
+            // nothing re-enabled it and the car would not move until
+            // the player got out and back in.  Countdown stages
+            // re-disable it every frame in MissionStage::Update, so
+            // enabling it here cannot break a countdown/locked stage.
+            car->SetDisableGasAndBrake( false );
         }
         else if( player != NULL && hasPos )
         {
