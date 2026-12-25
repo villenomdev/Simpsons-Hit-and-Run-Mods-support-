@@ -64,6 +64,12 @@
 #include <sound/soundmanager.h>
 
 #include <mission/gameplaymanager.h>
+#include <debug/gamelog.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern bool radSdlDriveFindModFile( const char* rawFileName, char* outPath, size_t outSize );
 
 // TODO
 // can remove
@@ -479,6 +485,55 @@ MEMTRACK_PUSH_GROUP( "WorldPhysicsManager" );
     
     // 10 is probably enough
     mMaxVehicles = 15;
+
+    // Lucas' Mod Launcher "CustomLimits" hack: mods can raise the
+    // vehicle collision index pool in CustomLimits.ini
+    // ([CollisionIndices] VehicleLimit).  Cops in Springfield asks
+    // for 64; with the vanilla pool of 15, spawning its traffic +
+    // mission + chase vehicles exhausted the pool and hit
+    // "not enough vehicle collision indices" (rReleaseAssertMsg in
+    // GetVehicleCollisionAreaIndex), aborting the game.  Honour the
+    // mod's limit, clamped to what VehicleCentral can hold.
+    {
+        char iniPath[ 1024 ];
+        if( radSdlDriveFindModFile( "CustomLimits.ini", iniPath, sizeof( iniPath ) ) )
+        {
+            FILE* fp = fopen( iniPath, "r" );
+            if( fp != NULL )
+            {
+                char line[ 512 ];
+                bool inCollisionIndices = false;
+                while( fgets( line, sizeof( line ), fp ) != NULL )
+                {
+                    char* p = line;
+                    while( *p == ' ' || *p == '\t' ) ++p;
+                    if( *p == '[' )
+                    {
+                        inCollisionIndices = ( strstr( p, "[CollisionIndices]" ) != NULL );
+                    }
+                    else if( inCollisionIndices && strncmp( p, "VehicleLimit", 12 ) == 0 )
+                    {
+                        const char* eq = strchr( p, '=' );
+                        if( eq != NULL )
+                        {
+                            int limit = atoi( eq + 1 );
+                            if( limit > mMaxVehicles )
+                            {
+                                mMaxVehicles = limit;
+                            }
+                        }
+                    }
+                }
+                fclose( fp );
+            }
+        }
+        if( mMaxVehicles > VehicleCentral::MAX_ACTIVE_VEHICLES )
+        {
+            mMaxVehicles = VehicleCentral::MAX_ACTIVE_VEHICLES;
+        }
+        GameLog_Recordf( "WorldPhysics",
+            "Vehicle collision area pool: %d", mMaxVehicles );
+    }
 
     // 12 - 15 would probably be enough
     mMaxChars = 18; 
