@@ -84,6 +84,10 @@ class Pure3dObject
         virtual void SetDrawableTranslation( float x, float y, float z ) = 0;
         virtual void SetDrawableScale( float scale ) = 0;
 
+        //yaw (rotation about the Y axis, in radians) applied to the
+        //drawable; 0 = model shown in its authored orientation
+        virtual void SetDrawableRotationY( float yawRadians ) = 0;
+
         virtual void SetColourWrite( bool enable ) = 0;
         virtual void SetClearDepthBuffer( bool enable ) = 0;
         virtual void SetZBufferEnabled( bool enable ) = 0;
