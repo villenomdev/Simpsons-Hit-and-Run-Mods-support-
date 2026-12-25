@@ -66,6 +66,13 @@ public:
     
     virtual void GetFileNameAt( unsigned int index, char* buffer, unsigned int max );
     virtual void GetFileKeyAt( unsigned int index, char * buffer, unsigned int max );
+    virtual void GetFilePathOrKeyAt( unsigned int index, char* buffer, unsigned int max );
+
+    // Add a file coming from a mod .spt script. Such files are opened by
+    // pathname after lockdown so the mod override (.ogg transcoding
+    // included) is consulted; a same-named existing entry is reused and
+    // marked instead of duplicated.
+    void AddFilenameFromMod( const char* newFileName, float trim );
     
     virtual IDaSoundResourceData& SetPitchRange
     (
@@ -126,9 +133,10 @@ public:
     // The sound files for this resource
     //
     
-    union FileId {
-        char * m_pName;
+    struct FileId {
+        char * m_pName;      // kept after lockdown only for mod files
         radKey32 m_Key;
+        bool m_FromMod;
     };
    
     FileId * m_pFileIds;
