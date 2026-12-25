@@ -335,9 +335,20 @@ void daSoundResourceManager::SetResourceLockdown( bool lockdown )
         for( unsigned int f = 0; f < pRd->m_NumFiles; f ++ )
         {
             FlipSlashes( pRd->m_pFileIds[ f ].m_pName );
-            
+
             pCurrent[ f ].m_Key = ::radMakeCaseInsensitiveKey32( pRd->m_pFileIds[ f ].m_pName );
-            radMemoryFree( pRd->m_pFileIds[ f ].m_pName );
+            pCurrent[ f ].m_FromMod = pRd->m_pFileIds[ f ].m_FromMod;
+            if( pCurrent[ f ].m_FromMod )
+            {
+                // Keep the pathname: mod files are opened by name so the
+                // mod override is consulted (see GetFilePathOrKeyAt).
+                pCurrent[ f ].m_pName = pRd->m_pFileIds[ f ].m_pName;
+            }
+            else
+            {
+                pCurrent[ f ].m_pName = NULL;
+                radMemoryFree( pRd->m_pFileIds[ f ].m_pName );
+            }
         }
 
         radMemoryFree( pRd->m_pFileIds );
