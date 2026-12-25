@@ -328,6 +328,27 @@ void HitnRunManager::Init( void )
     GetEventManager()->AddListener( this, EVENT_CONVERSATION_SKIP );
 }
 
+
+// Being busted disables gas/brake on the player's car and relies on
+// Update() counting mVehicleResetTimer down to re-enable it.  A mission
+// failure/retry (or any ResetState) cancels that timer, so the car stayed
+// undrivable after respawn until the player got out and back in
+// (Avatar::SetInCarController re-enables it).  Re-enable explicitly
+// whenever the busted state is cleared without the timer expiring.
+static void ReenablePlayerVehicleGasAndBrake()
+{
+    Avatar* player = ( GetAvatarManager() != NULL ) ? GetAvatarManager()->GetAvatarForPlayer( 0 ) : NULL;
+    if( player != NULL && player->GetVehicle() != NULL )
+    {
+        player->GetVehicle()->SetDisableGasAndBrake( false );
+    }
+    GameplayManager* gameplayManager = GetGameplayManager();
+    if( gameplayManager != NULL && gameplayManager->GetCurrentVehicle() != NULL )
+    {
+        gameplayManager->GetCurrentVehicle()->SetDisableGasAndBrake( false );
+    }
+}
+
 void HitnRunManager::ResetState( void )
 {
     mCurrHitnRun = MIN_HITNRUN;
@@ -340,6 +361,7 @@ void HitnRunManager::ResetState( void )
     mFadeTimer = 0.0f;
     mFadeDone = true;
     mVehicleReset = true;
+    ReenablePlayerVehicleGasAndBrake();
     GameplayManager* gameplayManager = GetGameplayManager();
     if ( gameplayManager != NULL )
     {
@@ -693,6 +715,12 @@ void HitnRunManager::HandleEvent( EventEnum id, void* pEventData )
             mSpawnOn = false;
             mChaseOn = false;
             mAllowThrob = true;
+            // A retry after being busted starts a new mission while the
+            // busted unresponsive timer may still be pending; clear it
+            // and give the car its gas/brake back.
+            mVehicleResetTimer = 0.0f;
+            mVehicleReset = true;
+            ReenablePlayerVehicleGasAndBrake();
             GameplayManager* gameplayManager = GetGameplayManager();
             if ( gameplayManager != NULL )
             {
