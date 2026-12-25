@@ -1793,7 +1793,7 @@ void daSoundRenderingManager::ParseSoundScript( const char* filePath, SoundClust
                         {
                             weight = (float)atof( wStr );
                         }
-                        currentResource->AddFilename( fn.c_str(), weight );
+                        currentResource->AddFilenameFromMod( fn.c_str(), weight );
                     }
                 }
                 continue;
