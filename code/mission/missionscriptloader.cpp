@@ -35,6 +35,7 @@
 #include <meta/eventlocator.h>
 #include <meta/locator.h>
 
+#include <debug/gamelog.h>
 #include <mission/mission.h>
 #include <mission/missionmanager.h>
 #include <mission/missionscriptloader.h>
@@ -2413,6 +2414,15 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
     }
 
     rTuneAssertMsg( vehicle != NULL, "Could not find or create the requested vehicle\n" );
+    if( vehicle == NULL )
+    {
+        GameLog_Recordf( "MissionScriptLoader",
+                         "AddStageVehicle: vehicle '%s' not found/created (spawn '%s', ai '%s'), skipped",
+                         vehiclename, spawnname, ainame );
+        MEMTRACK_POP_GROUP( "Mission - Stage Vehicle" );
+        return;
+    }
+
    
 
     /*
@@ -2530,6 +2540,15 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
 
 	vehicle =  spInstance->GetVehicleByName(vehiclename);
 
+    if( vehicle == NULL )
+    {
+        GameLog_Recordf( "MissionScriptLoader",
+                         "MoveStageVehicle: vehicle '%s' not found/created (spawn '%s', ai '%s'), skipped",
+                         vehiclename, spawnname, ainame );
+        MEMTRACK_POP_GROUP( "Mission - Stage Vehicle" );
+        return;
+    }
+
     CarStartLocator* locator = NULL;
     if( argc >= 3 && strlen( spawnname ) != 0 )
     {
@@ -2615,6 +2634,15 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
     Vehicle* vehicle = NULL; 
 
 	vehicle =  spInstance->GetVehicleByName(vehiclename);
+
+    if( vehicle == NULL )
+    {
+        GameLog_Recordf( "MissionScriptLoader",
+                         "ActivateVehicle: vehicle '%s' not found/created (spawn '%s', ai '%s'), skipped",
+                         vehiclename, spawnname, ainame );
+        MEMTRACK_POP_GROUP( "Mission - Stage Vehicle" );
+        return;
+    }
 
 #if (RAD_TUNE||RAD_DEBUG)
     sprintf( errMsg, "ActivateVehicle: Cannot find vehicle called \"%s\"", vehiclename );
