@@ -86,6 +86,15 @@ const float PHONE_BOOTH_PREVIEW_VEHICLE_RADIUS = 3.6f;
 // the vanilla 2D cars2D sprite (nose pointing left on screen).
 const float PHONE_BOOTH_PREVIEW_YAW_RADIANS = 1.5707963f; // +90 degrees
 
+// Horizontal centering of the mod 3D preview between the booth's
+// left/right arrows. The PreviewWindow view is not centred on the
+// arrows' midpoint: with the model origin at the window origin the
+// car renders about 30 px left of centre (at 960 px wide, roughly
+// 28-30 px per world unit at the preview scale). Screen right is
+// world -X here (Pedestal_Camera looks towards +Z), so the model's
+// bounding-box centre is placed at this world X instead of 0.
+const float PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X = -1.05f;
+
 const tUID CHARACTER_VEHICLE_NAMES[] =
 {
     tEntity::MakeUID( "apu_v" ),
@@ -823,20 +832,42 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
         m_previewWindow->SetDrawableRotationY(
             PHONE_BOOTH_PREVIEW_YAW_RADIANS );
 
-        // place the vehicle on the ground (y = 0) and scale it to fit
-        // the preview window, same as the purchase screen
+        // scale the vehicle to fit the preview window, same as the
+        // purchase screen
+        //
+        rmt::Sphere sphere;
+        drawable->GetBoundingSphere( &sphere );
+        float previewScale = 1.0f;
+        if( sphere.radius > 0.0f )
+        {
+            previewScale =
+                PHONE_BOOTH_PREVIEW_VEHICLE_RADIUS / sphere.radius;
+            m_previewWindow->SetDrawableScale( previewScale );
+        }
+
+        // Place the vehicle on the ground (y = 0) and centre it
+        // horizontally between the arrows. The drawable translation
+        // is applied in model space, before the yaw and the scale
+        // (FePure3dObject::Render multiplies scale, rotation, then
+        // translation onto a stack that pre-multiplies, so the
+        // translation is transformed by both). After the +90 degree
+        // yaw the model's length axis (+Z) points along world +X,
+        // so a model-space Z translation is what moves the car
+        // sideways on screen: the bounding-box centre lands at
+        // previewScale * (boxCentreZ + translateZ) in world X, and
+        // solving for PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X gives the
+        // translateZ below. Centring on the bounding box (not the
+        // model origin) also handles models whose origin is not at
+        // mid-length, e.g. the tank.
         //
         rmt::Box3D box3D;
         drawable->GetBoundingBox( &box3D );
-        m_previewWindow->SetDrawableTranslation( 0.0f, -box3D.low.y, 0.0f );
-
-        rmt::Sphere sphere;
-        drawable->GetBoundingSphere( &sphere );
-        if( sphere.radius > 0.0f )
-        {
-            m_previewWindow->SetDrawableScale(
-                PHONE_BOOTH_PREVIEW_VEHICLE_RADIUS / sphere.radius );
-        }
+        float boxCentreZ = 0.5f * ( box3D.low.z + box3D.high.z );
+        float translateZ =
+            PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X / previewScale
+            - boxCentreZ;
+        m_previewWindow->SetDrawableTranslation( 0.0f, -box3D.low.y,
+                                                 translateZ );
 
         // pedestal camera/light scene loaded with the model
         // (phonebg.p3d); without the camera the PreviewWindow would
@@ -858,12 +889,13 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
 
         GameLog_Recordf( "PhoneBoothPreview",
                          "car='%s' showing=mod-3d drawable='%s' "
-                         "camera=%s light=%s yaw=90",
+                         "camera=%s light=%s yaw=90 xoff=%.2f",
                          previewObject->name,
                          previewObject->nameModel,
                          camera != NULL ? "Pedestal_Camera" : "none",
                          lightGroup != NULL ? "Pedestal_LightGroup"
-                                            : "none" );
+                                            : "none",
+                         PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X );
     }
     else if( damageState == eHusk )
     {
