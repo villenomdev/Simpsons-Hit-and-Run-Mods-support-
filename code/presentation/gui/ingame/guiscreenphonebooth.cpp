@@ -83,17 +83,22 @@ const float PHONE_BOOTH_PREVIEW_VEHICLE_RADIUS = 3.6f;
 // towards +Z, and the phonebg Pedestal_Camera sits on the -Z axis
 // looking towards +Z, so with no rotation the booth showed the rear
 // of the car. A quarter turn about Y presents the side profile, like
-// the vanilla 2D cars2D sprite (nose pointing left on screen).
+// the vanilla 2D cars2D sprite (side profile on screen).
 const float PHONE_BOOTH_PREVIEW_YAW_RADIANS = 1.5707963f; // +90 degrees
 
 // Horizontal centering of the mod 3D preview between the booth's
 // left/right arrows. The PreviewWindow view is not centred on the
-// arrows' midpoint: with the model origin at the window origin the
-// car renders about 30 px left of centre (at 960 px wide, roughly
-// 28-30 px per world unit at the preview scale). Screen right is
-// world -X here (Pedestal_Camera looks towards +Z), so the model's
-// bounding-box centre is placed at this world X instead of 0.
-const float PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X = -1.05f;
+// arrows' midpoint: measured on device frames (960 px wide, arrows
+// at x~191 and x~562, midpoint x~376), the unshifted car centre sat
+// at x~328, about 48 px left of centre, and the round-9 shift of
+// 1.05 world units moved it a further ~30 px left (x~297), i.e.
+// roughly 29 px per world unit and the opposite direction to the
+// one intended. Screen right is world +X here: the Pedestal_Camera
+// looks towards +Z with +Y up, and after the +90 degree yaw the
+// nose (+Z) points along +X and faces right on screen, as seen on
+// device. So the model's bounding-box centre is placed at this
+// positive world X instead of 0 (48 px / 29 px per unit ~ 1.65).
+const float PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X = 1.65f;
 
 const tUID CHARACTER_VEHICLE_NAMES[] =
 {
@@ -852,11 +857,15 @@ CGuiScreenPhoneBooth::On3DModelLoaded( const PreviewObject* previewObject )
         // translation onto a stack that pre-multiplies, so the
         // translation is transformed by both). After the +90 degree
         // yaw the model's length axis (+Z) points along world +X,
-        // so a model-space Z translation is what moves the car
-        // sideways on screen: the bounding-box centre lands at
+        // which is screen right, so a positive model-space Z
+        // translation is what moves the car right on screen: the
+        // bounding-box centre lands at
         // previewScale * (boxCentreZ + translateZ) in world X, and
         // solving for PHONE_BOOTH_PREVIEW_CENTER_OFFSET_X gives the
-        // translateZ below. Centring on the bounding box (not the
+        // translateZ below. (Round 9 used a negative offset on the
+        // mistaken assumption that screen right was -X; on device
+        // that moved the car ~30 px further left.) Centring on the
+        // bounding box (not the
         // model origin) also handles models whose origin is not at
         // mid-length, e.g. the tank.
         //
