@@ -2996,6 +2996,14 @@ MEMTRACK_PUSH_GROUP( "Mission - Conditions" );
         }
     }
 
+    // The vanilla name table misspells this condition "hitandruncought";
+    // mods written for the Lucas Launcher use the correct spelling.
+    if( spInstance->mCondType == MissionCondition::COND_INVALID &&
+        strcmp( argv[ 1 ], "hitandruncaught" ) == 0 )
+    {
+        spInstance->mCondType = MissionCondition::COND_HIT_AND_RUN_CAUGHT;
+    }
+
     rTuneAssertMsg( spInstance->mCondType != MissionCondition::COND_INVALID, "This is not a valid Condition type\n" );
 
     switch( spInstance->mCondType )
@@ -3095,6 +3103,11 @@ MEMTRACK_PUSH_GROUP( "Mission - Conditions" );
             spInstance->mpCondition = new DestroyCarsCondition();
             break;
         }
+    case MissionCondition::COND_HIT_AND_RUN_CAUGHT:
+        {
+            spInstance->mpCondition = new HitAndRunCaughtCondition();
+            break;
+        }
     default:
         {
             rTuneAssertMsg( false, "Unknown Condition type\n" );
@@ -3103,8 +3116,20 @@ MEMTRACK_PUSH_GROUP( "Mission - Conditions" );
     }
 
 
-    rAssert( spInstance->mpCondition != NULL );
-    
+    if( spInstance->mpCondition == NULL )
+    {
+        // Unknown/unimplemented condition type (e.g. from a mod hack the
+        // port does not support yet). Never store NULL in the stage's
+        // condition array: MissionStage::Reset would call Initialize()
+        // on it and crash. Skip just this condition instead.
+        GameLog_Recordf( "MissionScriptLoader",
+                         "AddCondition: unknown condition type '%s', skipped",
+                         argv[ 1 ] );
+        MEMTRACK_POP_GROUP( "Mission - Conditions" );
+        HeapMgr()->PopHeap( spInstance->mMissionHeap );
+        return;
+    }
+
     unsigned int num = spInstance->mpStage->GetNumConditions();
     spInstance->mpStage->SetCondition( num,
         spInstance->mpCondition );
