@@ -29,6 +29,11 @@
 #include <Page.h>
 #include <Pure3dObject.h>
 #include <Screen.h>
+#include <Sprite.h>
+#include <Text.h>
+#ifdef RAD_ANDROID
+#include <input/touch/touchinputmodemanager.h>
+#endif
 //===========================================================================
 // Global Data, Local Data, Local Classes
 //===========================================================================
@@ -47,6 +52,53 @@ GuiSFX::SendEvent    g_ClosedEvent( "Outro closed event" );
 GuiSFX::Pause        s_OutroPauseBetweenCloseAndIris( "Outro pause between close and open" );
 GuiSFX::IrisWipeOpen s_OutroIrisOpen( "Outro Iris Open" );
 bool CGuiScreenLetterBox::s_suppressAcceptCancelButtons = false;
+
+#ifdef RAD_ANDROID
+// The PC assets draw a keyboard "[ENTER]" button sprite next to the SKIP
+// text. On Android, hide that sprite and label the prompt for the active
+// input mode instead: touch, or gamepad select.
+static void RefreshAndroidButtonLabel( Scrooby::Group* label,
+                                       const char* childName,
+                                       const char* touchText,
+                                       const char* gamepadText,
+                                       bool touch )
+{
+    if( label == NULL )
+    {
+        return;
+    }
+    Scrooby::Sprite* icon = label->GetSprite( childName );
+    if( icon != NULL )
+    {
+        icon->SetVisible( false );
+    }
+    Scrooby::Text* text = label->GetText( childName );
+    if( text != NULL )
+    {
+        text->SetString( 0, touch ? touchText : gamepadText );
+    }
+}
+
+static void RefreshAndroidSkipLabels( Scrooby::Group* skipLabel,
+                                      Scrooby::Group* acceptLabel,
+                                      Scrooby::Group* backLabel,
+                                      bool force )
+{
+    const bool touch = TouchInputModeManager::GetInstance().ShouldShowTouchHud();
+    static Scrooby::Group* s_lastLabel = NULL;
+    static int s_lastTouch = -1;
+    if( !force && s_lastLabel == skipLabel && s_lastTouch == ( touch ? 1 : 0 ) )
+    {
+        return;
+    }
+    s_lastLabel = skipLabel;
+    s_lastTouch = touch ? 1 : 0;
+
+    RefreshAndroidButtonLabel( skipLabel, "Skip", "[TAP] SKIP", "[SELECT] SKIP", touch );
+    RefreshAndroidButtonLabel( acceptLabel, "Accept", "[TAP] ACCEPT", "[SELECT] ACCEPT", touch );
+    RefreshAndroidButtonLabel( backLabel, "Back", "[TAP] BACK", "[BACK] BACK", touch );
+}
+#endif
 
 //===========================================================================
 // Public Member Functions
@@ -246,6 +298,12 @@ void CGuiScreenLetterBox::HandleMessage
         ResetMovableObjects();
         float deltaT = static_cast< float >( param1 );
         UpdateTransitions( deltaT );
+#ifdef RAD_ANDROID
+        RefreshAndroidSkipLabels( m_skipLabel,
+                                  m_buttonIcons[ BUTTON_ICON_ACCEPT ],
+                                  m_buttonIcons[ BUTTON_ICON_BACK ],
+                                  false );
+#endif
 
 #ifdef RAD_DEMO
         // reset idle timer when we're in a conversation
@@ -414,6 +472,12 @@ void CGuiScreenLetterBox::InitIntro()
 
         rAssert( m_skipLabel != NULL );
         m_skipLabel->SetVisible( !showAcceptCancel );
+#ifdef RAD_ANDROID
+        RefreshAndroidSkipLabels( m_skipLabel,
+                                  m_buttonIcons[ BUTTON_ICON_ACCEPT ],
+                                  m_buttonIcons[ BUTTON_ICON_BACK ],
+                                  true );
+#endif
         this->SetButtonVisible( BUTTON_ICON_ACCEPT, showAcceptCancel );
         this->SetButtonVisible( BUTTON_ICON_BACK, showAcceptCancel );
     }
