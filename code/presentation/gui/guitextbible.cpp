@@ -347,6 +347,33 @@ unsigned short* ModCustomTextLookup( const char* key )
         }
     }
 
+    // 3b. Sunday-drive intro missions (M0SD, M1SD, ...) share the text
+    // section of their base mission: [CustomTextL1M0] serves M0SD too.
+    if( found == NULL && missionName.size() > 2 &&
+        missionName.compare( missionName.size() - 2, 2, "SD" ) == 0 )
+    {
+        const std::string baseMission =
+            missionName.substr( 0, missionName.size() - 2 );
+        char section[ 64 ];
+        sprintf( section, "CUSTOMTEXTL%d%s", level, baseMission.c_str() );
+        found = FindInSection( section, upperKey );
+        if( found != NULL )
+        {
+            result = "hit per-mission section (SD base mission)";
+        }
+        else if( !HasSection( section ) )
+        {
+            const int otherLevel = ( level == 1 ) ? 2 : 1;
+            sprintf( section, "CUSTOMTEXTL%d%s", otherLevel,
+                     baseMission.c_str() );
+            found = FindInSection( section, upperKey );
+            if( found != NULL )
+            {
+                result = "hit per-mission section (SD base, other level)";
+            }
+        }
+    }
+
     // 4. [Variables] fallback (card titles/descriptions and similar).
     if( found == NULL )
     {
