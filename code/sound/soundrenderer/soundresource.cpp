@@ -132,6 +132,8 @@ IDaSoundResourceData& daSoundResourceData::AddFilename
     
     m_pFileIds[ m_NumFiles ].m_pName = (char*) radMemoryAlloc( GMA_DEFAULT, strlen( newFileName ) + 1 );
     strcpy( m_pFileIds[ m_NumFiles ].m_pName, newFileName );
+    m_pFileIds[ m_NumFiles ].m_Key = 0;
+    m_pFileIds[ m_NumFiles ].m_FromMod = false;
     m_NumFiles++;
 
     return *this;
@@ -145,18 +147,89 @@ IDaSoundResourceData& daSoundResourceData::AddFilename
 //
 //-----------------------------------------------------------------------------
 
+void daSoundResourceData::AddFilenameFromMod( const char* newFileName, float trim )
+{
+    // Mod .spt scripts redeclare most vanilla resources. If this resource
+    // already has a same-named file, mark that entry as mod-provided
+    // instead of appending a duplicate that file-index selection could
+    // pick instead of the mod replacement.
+    for( unsigned int i = 0; i < m_NumFiles; i++ )
+    {
+        const char* existing = m_pFileIds[ i ].m_pName;
+        if( existing == NULL )
+        {
+            continue;
+        }
+        bool same = true;
+        for( unsigned int c = 0; ; c++ )
+        {
+            char a = existing[ c ];
+            char b = newFileName[ c ];
+            if( a == '/' ) a = '\\';
+            if( b == '/' ) b = '\\';
+            if( a >= 'A' && a <= 'Z' ) a = (char)( a - 'A' + 'a' );
+            if( b >= 'A' && b <= 'Z' ) b = (char)( b - 'A' + 'a' );
+            if( a != b )
+            {
+                same = false;
+                break;
+            }
+            if( a == '\0' )
+            {
+                break;
+            }
+        }
+        if( same )
+        {
+            m_pFileIds[ i ].m_FromMod = true;
+            return;
+        }
+    }
+
+    AddFilename( newFileName, trim );
+    m_pFileIds[ m_NumFiles - 1 ].m_FromMod = true;
+}
+
 void daSoundResourceData::GetFileNameAt( unsigned int index, char* buffer, unsigned int max )
 {
-    rTuneAssert( false == Sound::daSoundResourceManager::GetInstance( )->GetResourceLockdown( ) );
     rTuneAssert( index < m_NumFiles );
-    
-    strcpy( buffer, m_pFileIds[ index ].m_pName );
+
+    if( m_pFileIds[ index ].m_pName != NULL )
+    {
+        strncpy( buffer, m_pFileIds[ index ].m_pName, max - 1 );
+        buffer[ max - 1 ] = '\0';
+    }
+    else
+    {
+        // Name was freed at lockdown (vanilla file): the key string is
+        // the only identifier left. Never dereference the freed name.
+        KeyToStringKey32( buffer, m_pFileIds[ index ].m_Key );
+    }
 }
 
 void daSoundResourceData::GetFileKeyAt( unsigned int index, char* buffer, unsigned int max )
 {
     rTuneAssert( index < m_NumFiles );
     KeyToStringKey32( buffer, m_pFileIds[ index ].m_Key );
+}
+
+void daSoundResourceData::GetFilePathOrKeyAt( unsigned int index, char* buffer, unsigned int max )
+{
+    rTuneAssert( index < m_NumFiles );
+
+    if( m_pFileIds[ index ].m_FromMod && m_pFileIds[ index ].m_pName != NULL )
+    {
+        // Open by pathname: the drive consults the active mod first
+        // (including .rsd -> .ogg transcoding), and the cement (.rcf)
+        // fallback hashes this same pathname to the identical key, so
+        // vanilla files declared by a mod script still resolve.
+        strncpy( buffer, m_pFileIds[ index ].m_pName, max - 1 );
+        buffer[ max - 1 ] = '\0';
+    }
+    else
+    {
+        KeyToStringKey32( buffer, m_pFileIds[ index ].m_Key );
+    }
 }
 
 //=============================================================================
