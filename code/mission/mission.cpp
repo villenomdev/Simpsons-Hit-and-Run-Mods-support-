@@ -1134,7 +1134,8 @@ BEGIN_PROFILE( "Mission Update" );
             numConditions = stage->GetNumConditions();
             for( i = 0; i < numConditions; i++ )
             {
-                if( stage->GetCondition( i )->IsChaseCondition() )
+                if( stage->GetCondition( i ) != NULL &&
+                    stage->GetCondition( i )->IsChaseCondition() )
                 {
                     isChaseCondition = true;
                     break;
