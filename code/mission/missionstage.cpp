@@ -846,7 +846,7 @@ MissionStage::GetFailureCondition() const
     //
     for( int i = 0; i < mNumConditions; i++ )
     {
-        if( mConditions[ i ]->IsViolated() )
+        if( mConditions[ i ] != NULL && mConditions[ i ]->IsViolated() )
         {
             // ok, found it!
             //
@@ -908,7 +908,10 @@ void MissionStage::Finalize()
 
     for( int j = 0; j < mNumConditions; j++ )
     {
-        rAssert( mConditions[ j ] != NULL );
+        if( mConditions[ j ] == NULL )
+        {
+            continue;
+        }
 
         if( mConditions[ j ] ->GetType()  == MissionCondition::COND_PLAYER_OUT_OF_VEHICLE)
         {
@@ -1364,7 +1367,14 @@ void MissionStage::Reset()
     int j;
     for( j = 0; j < mNumConditions; j++ )
     {
-        rAssert( mConditions[ j ] != NULL );
+        if( mConditions[ j ] == NULL )
+        {
+            // AddCondition no longer stores NULL, but never crash here
+            // if a script produced an unknown condition type.
+            GameLog_Recordf( "MissionStage",
+                             "Reset: condition %d is NULL, skipped", j );
+            continue;
+        }
         mConditions[ j ]->Initialize();
 
         if ( mConditions[ j ]->GetType() == MissionCondition::COND_PLAYER_OUT_OF_VEHICLE)
@@ -1751,7 +1761,7 @@ void MissionStage::Start()
         numConditions = GetNumConditions();
         for( i = 0; i < numConditions; i++ )
         {
-            if( GetCondition( i )->IsClose() )
+            if( GetCondition( i ) != NULL && GetCondition( i )->IsClose() )
             {
                 isClose = true;
                 break;
@@ -1869,6 +1879,10 @@ BEGIN_PROFILE("MissionStage Update");
     {
         for( int i = 0; i < mNumConditions; i++ )
         {
+            if( mConditions[ i ] == NULL )
+            {
+                continue;
+            }
             mConditions[ i ]->Update( elapsedTime );
             
             if( mConditions[ i ]->IsViolated() )
