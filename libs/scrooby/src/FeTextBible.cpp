@@ -20,6 +20,11 @@
 #include "FeTextBible.h"
 #include "strings/unicodeString.h"
 #include "utility/debugMessages.h"
+
+// Mod CustomText override (Lucas' Mod Launcher hack), implemented in
+// code/presentation/gui/guitextbible.cpp. Returns NULL when the active
+// mod does not override the key.
+unsigned short* ModCustomTextLookup( const char* key );
 //=============================================================================
 // Local constants, typedefs, macros
 //=============================================================================
@@ -165,6 +170,13 @@ unsigned short* FeTextBible::GetWChar( unsigned int hash )
 //=============================================================================
 UnicodeChar* FeTextBible::GetWChar( const char* key )
 {
+    // Briefing/HUD page text resolves through here with the vanilla
+    // string ID; let an active mod's CustomText.ini override it first.
+    unsigned short* customText = ModCustomTextLookup( key );
+    if( customText != NULL )
+    {
+        return customText;
+    }
     return m_languages[m_index]->GetString( key );
 }
 
