@@ -151,7 +151,7 @@ void daSoundFileInstance::CreateFileDataSource(
     rAssert( Loaded == m_State );    
 
     char fileName[ 256 ];
-    m_pResource->GetFileKeyAt( m_FileIndex, fileName, 256 );
+    m_pResource->GetFilePathOrKeyAt( m_FileIndex, fileName, 256 );
     
     *ppFds = radSoundRsdFileDataSourceCreate( GMA_AUDIO_PERSISTENT );
     (*ppFds)->AddRef( );
@@ -182,7 +182,7 @@ void daSoundFileInstance::Load( IRadSoundHalMemoryRegion* pRegion )
     if( m_Type == IDaSoundResource::CLIP )
     {
         char fileName[ 256 ];
-        m_pResource->GetFileKeyAt( m_FileIndex, fileName, 256 );
+        m_pResource->GetFilePathOrKeyAt( m_FileIndex, fileName, 256 );
         
         SoundNucleusLoadClip( fileName, m_pResource->GetLooping( ) );
     }
