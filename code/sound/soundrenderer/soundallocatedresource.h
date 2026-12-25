@@ -185,7 +185,7 @@ inline daSoundFileInstance::State daSoundFileInstance::GetState( void )
 
 inline void daSoundFileInstance::GetFileName( char * pBuffer, unsigned int max )
 {
-    m_pResource->GetFileKeyAt( m_FileIndex, pBuffer, max );
+    m_pResource->GetFilePathOrKeyAt( m_FileIndex, pBuffer, max );
 }
 
 
