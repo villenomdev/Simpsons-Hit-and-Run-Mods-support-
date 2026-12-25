@@ -1488,6 +1488,12 @@ void PresentationManager::ReplaceMissionBriefingBitmap( const tName& conversatio
 //=============================================================================
 void PresentationManager::MakeCharactersFaceEachOther( Character* c0, Character* c1 )
 {
+    // Mods can replace/remove vanilla conversation characters; never
+    // dereference a missing character (car-shop crash, build 82).
+    if( c0 == NULL || c1 == NULL )
+    {
+        return;
+    }
     rmt::Vector position0;
     rmt::Vector position1;
     
