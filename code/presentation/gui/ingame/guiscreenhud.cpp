@@ -441,6 +441,8 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenHud" );
     GetEventManager()->AddListener( this, EVENT_GUI_COUNTDOWN_START );
     GetEventManager()->AddListener( this, EVENT_HIT_AND_RUN_START );
     GetEventManager()->AddListener( this, EVENT_HIT_AND_RUN_CAUGHT );
+    GetEventManager()->AddListener( this, EVENT_MISSION_START );
+    GetEventManager()->AddListener( this, EVENT_MISSION_RESET );
     GetEventManager()->AddListener( this, EVENT_GAMBLERACE_SUCCESS );
     GetEventManager()->AddListener( this, EVENT_GAMBLERACE_FAILURE );
     GetEventManager()->AddListener( this, EVENT_WASP_BLOWED_UP );
@@ -1369,6 +1371,19 @@ CGuiScreenHud::HandleEvent( EventEnum id, void* pEventData )
             rAssert( m_hudEventHandlers[ HUD_EVENT_HANDLER_HIT_N_RUN ] != NULL );
             m_hudEventHandlers[ HUD_EVENT_HANDLER_HIT_N_RUN ]->Start();
 
+            break;
+        }
+        case EVENT_MISSION_START:
+        case EVENT_MISSION_RESET:
+        {
+            // A retry after being busted reloads the mission while the
+            // "Caught!" message is still on screen (its timer was
+            // suspended by the failure prompt/loading); do not carry
+            // the stale overlay into the respawn.
+            if( m_hudEventHandlers[ HUD_EVENT_HANDLER_HIT_N_RUN ] != NULL )
+            {
+                m_hudEventHandlers[ HUD_EVENT_HANDLER_HIT_N_RUN ]->Stop();
+            }
             break;
         }
         case EVENT_GAMBLERACE_SUCCESS: // (pEventData != 0) means new best time been set
