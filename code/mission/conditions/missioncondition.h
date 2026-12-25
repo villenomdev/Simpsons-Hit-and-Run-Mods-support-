@@ -108,6 +108,8 @@ protected:
     virtual void OnInitialize() {};
     virtual void OnFinalize() {};
 
+    void SetFailedHitNRun( bool failed ) { mFailedHitNRun = failed; }
+
    	void SetType( ConditionTypeEnum type );
     
     void SetLeaveInterior( bool bIsLeaving );
@@ -253,6 +255,25 @@ private:
     Locator* mLocator;
     bool mWasActive;
     bool mSavedActive;
+};
+
+// Fails the stage when the player is caught in a Hit & Run. Vanilla
+// scripts spell the condition "hitandruncought"; mods (Lucas Launcher
+// AdditionalScriptFunctionality) use the correct "hitandruncaught".
+// Neither spelling ever created a condition before: AddCondition stored
+// NULL in the stage's condition array and MissionStage::Reset crashed
+// calling Initialize() on it.
+class HitAndRunCaughtCondition : public MissionCondition
+{
+public:
+    HitAndRunCaughtCondition();
+    virtual ~HitAndRunCaughtCondition();
+
+    virtual void HandleEvent( EventEnum id, void* pEventData );
+
+protected:
+    virtual void OnInitialize();
+    virtual void OnFinalize();
 };
 
 class DestroyCarsCondition : public MissionCondition
