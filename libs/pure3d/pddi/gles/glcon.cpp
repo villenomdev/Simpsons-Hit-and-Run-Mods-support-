@@ -257,7 +257,17 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
             "        }\n"
 
         #ifdef RAD_ANDROID
-                "        diff = max(diff, vec3(0.35));\n"
+                // Visibility floor for lit materials in dark scenes.
+                // Scale the whole colour up instead of clamping each
+                // channel: a per-channel max() desaturates untextured
+                // diffuse-colour materials (e.g. a yellow 'yellow'
+                // character shader becomes neutral grey at exactly
+                // the floor value), while scaling preserves the hue.
+                // Black materials (diff == 0) stay black.
+                "        float diffMax = max(max(diff.r, diff.g), diff.b);\n"
+                "        if (diffMax > 0.001 && diffMax < 0.35) {\n"
+                "            diff *= 0.35 / diffMax;\n"
+                "        }\n"
                 "    }\n"
         #endif
 
