@@ -41,7 +41,7 @@ public:
     int GetPriority();
 
     // gl specific stuff
-    void SetGLState(void);
+    void SetGLState(unsigned int textureUnit = 0);
 
 protected:
     pglContext* context;

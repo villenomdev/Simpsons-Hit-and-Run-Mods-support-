@@ -89,7 +89,7 @@ static inline pddiPixelFormat PickPixelFormat(pddiTextureType type, int bitDepth
     return PDDI_PIXEL_UNKNOWN;
 };
 
-void pglTexture::SetGLState(void)
+void pglTexture::SetGLState(unsigned int textureUnit)
 {
     if(context->contextID != contextID)
     {
@@ -99,7 +99,7 @@ void pglTexture::SetGLState(void)
 
     MICROPROFILE_SCOPEI("PDDI", "pglTexture::SetGLState", MP_RED);
 
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0 + textureUnit);
 
     if(!valid)
     {

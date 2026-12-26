@@ -104,6 +104,7 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
         "          float4 color         : ATTR3,\n"
         "          out float4 oPosition : POSITION,\n"
         "          out float2 tc        : TEXCOORD0,\n"
+        "          out float2 envtc     : TEXCOORD1,\n"
         "          out float4 cpri      : COLOR0,\n"
         "          out float4 csec      : COLOR1,\n"
         "          uniform float4x4 projection,\n"
@@ -137,10 +138,9 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
         "    }\n"
 
         "    tc = texcoord;\n"
-        "    { vec3 en = normalize(mat3(normalmatrix) * normal);"
-        "      vec3 er = reflect(normalize(V.xyz), en);"
-        "      float em = 2.0 * sqrt(er.x*er.x + er.y*er.y + (er.z+1.0)*(er.z+1.0));"
-        "      envtc = er.xy / max(em, 0.001) + 0.5; }\n"
+        "    { float3 en = normalize(mul(float3x3(normalmatrix), normal));"
+        "      float3 er = reflect(normalize(V.xyz), en);"
+        "      envtc = float2(0.5 + 0.5 * er.x, 0.5 - 0.5 * er.y); }\n"
         "    cpri = color * float4(diff, dcm.a);\n"
         "    csec = float4(spec, 0.0);\n"
         "    oPosition = mul(projection, V);\n"
@@ -277,6 +277,12 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
         #endif
 
         "    tc = texcoord;\n"
+        // Environment reflection coords, mirroring DX8
+        // D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR + texture matrix
+        // (u = 0.5 + 0.5*rx, v = 0.5 - 0.5*ry).
+        "    { vec3 en = normalize(mat3(normalmatrix) * normal);\n"
+        "      vec3 er = reflect(normalize(V.xyz), en);\n"
+        "      envtc = vec2(0.5 + 0.5 * er.x, 0.5 - 0.5 * er.y); }\n"
         "    cpri = color * vec4(diff, dcm.a);\n"
         "    csec = vec4(spec, 0.0);\n"
         "    gl_Position = projection * V;\n"
@@ -286,6 +292,7 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
     GLuint fragmentShader = pglProgram::CompileShader( GL_FRAGMENT_SHADER,
         "precision mediump float;\n"
         "varying vec2 tc;\n"
+        "varying vec2 envtc;\n"
         "varying vec4 cpri;\n"
         "varying vec4 csec;\n"
 
