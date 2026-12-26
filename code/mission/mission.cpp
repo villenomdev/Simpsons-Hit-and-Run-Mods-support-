@@ -452,8 +452,14 @@ void Mission::Finalize()
 
     
 
+    if ( mNumMissionStages > MAX_STAGES )
+    {
+        GameLog_Recordf( "Mission",
+                         "[Mission] '%s' has %d stages, max is %d; extra stages ignored",
+                         mcName, mNumMissionStages, MAX_STAGES );
+    }
     int i;
-    for ( i = 0; i < mNumMissionStages; i++ )
+    for ( i = 0; i < mNumMissionStages && i < MAX_STAGES; i++ )
     {
         delete mMissionStages[ i ];
         mMissionStages[ i ] = NULL;

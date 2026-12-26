@@ -201,7 +201,12 @@ private:
     void DoStageChange();
 
 
-    static const int MAX_STAGES = 25;
+    // Vanilla missions fit in 25 stages, but mod missions can exceed
+    // that (Cops in Springfield M5 has 28). Overflowing this array
+    // overwrites mCurrentStage/mResetMission and then mcName, which
+    // corrupts the mission name (CustomText misses -> vanilla text)
+    // and crashes Mission::Finalize deleting past the array.
+    static const int MAX_STAGES = 64;
 
     int mNumMissionStages;
     MissionStage* mMissionStages[ MAX_STAGES ];
@@ -299,9 +304,15 @@ private:
 // Return:      void 
 //
 //=============================================================================
-inline void Mission::SetName( const char* name ) 
-{ 
-    strcpy( &mcName[ 0 ], name ); 
+inline void Mission::SetName( const char* name )
+{
+    if( name == NULL )
+    {
+        mcName[ 0 ] = '\0';
+        return;
+    }
+    strncpy( &mcName[ 0 ], name, sizeof( mcName ) - 1 );
+    mcName[ sizeof( mcName ) - 1 ] = '\0';
 }
 
 //=============================================================================
@@ -315,9 +326,16 @@ inline void Mission::SetName( const char* name )
 //
 //=============================================================================
 inline void Mission::SetStage( int index, MissionStage* stage )
-{ 
-    rTuneAssertMsg( index < MAX_STAGES, "Too many stages, get Cary to increase the max!\n" );
-    mMissionStages[ index ] = stage; 
+{
+    if( index < 0 || index >= MAX_STAGES )
+    {
+        // Never write past the array: the fields after it are
+        // mCurrentStage/mResetMission/mcName.
+        rReleasePrintf( "[Mission] stage index %d out of range (max %d), stage dropped\n",
+                        index, MAX_STAGES );
+        return;
+    }
+    mMissionStages[ index ] = stage;
 }
 
 //=============================================================================
@@ -332,7 +350,7 @@ inline void Mission::SetStage( int index, MissionStage* stage )
 //=============================================================================
 inline MissionStage* Mission::GetStage( int index )
 { 
-    if( index >= 0 && index < mNumMissionStages )
+    if( index >= 0 && index < mNumMissionStages && index < MAX_STAGES )
     {
         return( mMissionStages[ index ] );
     }
