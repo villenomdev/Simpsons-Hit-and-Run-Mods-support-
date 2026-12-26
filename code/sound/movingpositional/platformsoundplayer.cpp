@@ -148,6 +148,11 @@ void PlatformSoundPlayer::Deactivate()
     }
 
     m_joint = NULL;
+
+    // Detach the position carrier: it still points at *this and
+    // ServiceOncePerFrame() would call GetPosition() with m_joint
+    // NULL on the next frame.
+    m_player.UnsetPositionCarrier();
 }
 
 //=============================================================================
@@ -179,7 +184,11 @@ void PlatformSoundPlayer::GetPosition( radSoundVector& position )
 {
     rmt::Vector posn;
 
-    rAssert( m_joint != NULL );
+    if( m_joint == NULL )
+    {
+        position.SetElements( 0.0f, 0.0f, 0.0f );
+        return;
+    }
     posn = m_joint->worldMatrix.Row( 3 );
     position.SetElements( posn.x, posn.y, posn.z );
 }

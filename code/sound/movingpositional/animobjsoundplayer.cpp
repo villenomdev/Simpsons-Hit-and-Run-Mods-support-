@@ -141,6 +141,12 @@ void AnimObjSoundPlayer::Deactivate()
     m_player.Stop();
 
     m_identity = NULL;
+    m_joint = NULL;
+
+    // Detach the position carrier: it still points at *this and
+    // ServiceOncePerFrame() would call GetPosition() after
+    // deactivation, through a stale joint pointer.
+    m_player.UnsetPositionCarrier();
 }
 
 //=============================================================================
@@ -172,7 +178,11 @@ void AnimObjSoundPlayer::GetPosition( radSoundVector& position )
 {
     rmt::Vector posn;
 
-    rAssert( m_joint != NULL );
+    if( m_joint == NULL )
+    {
+        position.SetElements( 0.0f, 0.0f, 0.0f );
+        return;
+    }
     posn = m_joint->worldMatrix.Row( 3 );
     position.SetElements( posn.x, posn.y, posn.z );
 }

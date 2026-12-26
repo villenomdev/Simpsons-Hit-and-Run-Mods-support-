@@ -157,6 +157,16 @@ void WaspSoundPlayer::HandleEvent( EventEnum id, void* pEventData )
 //=============================================================================
 void WaspSoundPlayer::OnPlaybackComplete()
 {
+    if( m_actor == NULL )
+    {
+        // Actor was removed (deactivate) while a transition sound was
+        // playing; there is no wasp left to attach the next sound to.
+        m_isFadingIn = false;
+        m_attacking = false;
+        m_blowingUp = false;
+        return;
+    }
+
     if( m_isFadingIn || m_attacking )
     {
         m_isFadingIn = false;
@@ -235,6 +245,12 @@ void WaspSoundPlayer::playWaspSound( const char* soundName, Actor* theActor )
     IRadNameSpace* nameSpace;
     IRefCount* nameSpaceObj;
     positionalSoundSettings* parameters;
+
+    if( theActor == NULL )
+    {
+        rDebugString( "[WaspSoundPlayer] playWaspSound with NULL actor, skipped\n" );
+        return;
+    }
 
     //
     // Kill the old sound, disabling any callback action first.

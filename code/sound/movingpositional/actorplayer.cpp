@@ -73,10 +73,21 @@ ActorPlayer::~ActorPlayer()
 //=============================================================================
 void ActorPlayer::GetPosition( radSoundVector& position )
 {
-    rmt::Vector actorPosn;
+    // The player is serviced every frame even after deactivate()
+    // (MovingSoundManager services the whole pool), and deactivate()
+    // clears m_actor. Guard like VehiclePositionalSoundPlayer does,
+    // otherwise this dereferences NULL on the next frame.
+    if( m_actor != NULL )
+    {
+        rmt::Vector actorPosn;
 
-    m_actor->GetPosition( &actorPosn );
-    position.SetElements( actorPosn.x, actorPosn.y, actorPosn.z );
+        m_actor->GetPosition( &actorPosn );
+        position.SetElements( actorPosn.x, actorPosn.y, actorPosn.z );
+    }
+    else
+    {
+        position.SetElements( 0.0f, 0.0f, 0.0f );
+    }
 }
 
 //=============================================================================
@@ -160,6 +171,12 @@ void ActorPlayer::playSound( positionalSoundSettings* settings,
 {
     rmt::Vector posn;
 
+    if( theActor == NULL || settings == NULL )
+    {
+        rDebugString( "[ActorPlayer] playSound with NULL actor/settings, skipped\n" );
+        return;
+    }
+
     m_actor = theActor;
 
     m_player.SetPositionCarrier( *this );
@@ -185,6 +202,11 @@ void ActorPlayer::deactivate()
 {
     m_actor = NULL;
     m_player.Stop();
+    // Detach the position carrier too: playSound() set it to *this,
+    // and PositionalSoundPlayer::ServiceOncePerFrame() keeps calling
+    // GetPosition() on it every frame while it is set, even though
+    // the sound is stopped and m_actor is now NULL.
+    m_player.UnsetPositionCarrier();
 }
 
 //*****************************************************************************
