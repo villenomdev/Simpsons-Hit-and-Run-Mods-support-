@@ -1337,6 +1337,22 @@ void MissionStage::Reset()
         
     }
 
+    // A stage that places the player (e.g. inside an interior) must
+    // hand control back even if the interior entry transition that
+    // disabled the controller was interrupted by the mission load
+    // and its iris-wipe-open re-enable never fired.
+    {
+        Character* player = GetCharacterManager()->GetCharacter( 0 );
+        if( player != NULL && player->GetController() != NULL &&
+            !player->GetController()->IsActive() )
+        {
+            GameLog_Recordf( "Control",
+                "Player controller inactive at stage init, re-enabling (inCar=%d)",
+                player->IsInCar() ? 1 : 0 );
+            player->GetController()->SetActive( true );
+        }
+    }
+
     //The Character is likely moved from into to out of car or vice versa.
     GetEventManager()->TriggerEvent( EVENT_CHARACTER_POS_RESET );
 
