@@ -19,6 +19,8 @@ struct pglTextureEnv
 {
     bool enabled;
     pglTexture* texture;
+    pglTexture* reflectionMap;
+    pddiColour envBlend;
 
     int uvSet;
     pddiTextureGen texGen;
@@ -62,6 +64,8 @@ public:
 
     // texture
     void SetTexture(pddiTexture* texture);
+    void SetReflectionMap(pddiTexture* texture);
+    void SetEnvBlend(pddiColour colour);
     void SetUVMode(int mode);
     void SetFilterMode(int mode);
 

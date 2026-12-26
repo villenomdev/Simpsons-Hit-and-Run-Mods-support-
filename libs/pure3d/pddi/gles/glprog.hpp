@@ -63,6 +63,7 @@ protected:
 
     // Uniform locations
     GLint projection, modelview, normalmatrix, alpharef, sampler;
+    GLint reflSampler, envBlend;
     struct {
         GLint enabled, position, colour, attenuation;
     } lights[PDDI_MAX_LIGHTS];

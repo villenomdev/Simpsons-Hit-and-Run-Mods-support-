@@ -53,6 +53,7 @@ pglProgram::pglProgram()
 #else
     program = 0;
     projection = modelview = normalmatrix = alpharef = sampler = acs = -1;
+    reflSampler = envBlend = -1;
 
     #ifdef RAD_ANDROID
     lit = -1;
@@ -143,6 +144,17 @@ void pglProgram::SetTextureEnvironment(const pglTextureEnv* texEnv)
 #else
     if (sampler >= 0)
         glUniform1i(sampler, 0);
+    if (reflSampler >= 0)
+        glUniform1i(reflSampler, 1);
+    if (envBlend >= 0)
+    {
+        // No reflection map bound: force blend to zero so the
+        // (possibly stale) unit-1 texture contributes nothing.
+        if (texEnv->reflectionMap)
+            UniformColour(envBlend, texEnv->envBlend);
+        else
+            glUniform4f(envBlend, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
 
 
     #ifdef RAD_ANDROID
@@ -305,6 +317,8 @@ bool pglProgram::LinkProgram(GLuint vertexShader, GLuint fragmentShader)
     normalmatrix = glGetUniformLocation(program, "normalmatrix");
     alpharef = glGetUniformLocation(program, "alpharef");
     sampler = glGetUniformLocation(program, "tex");
+    reflSampler = glGetUniformLocation(program, "refl");
+    envBlend = glGetUniformLocation(program, "envblend");
 
     for (int i = 0; i < PDDI_MAX_LIGHTS; i++)
     {

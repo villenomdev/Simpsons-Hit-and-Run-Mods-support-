@@ -137,6 +137,10 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
         "    }\n"
 
         "    tc = texcoord;\n"
+        "    { vec3 en = normalize(mat3(normalmatrix) * normal);"
+        "      vec3 er = reflect(normalize(V.xyz), en);"
+        "      float em = 2.0 * sqrt(er.x*er.x + er.y*er.y + (er.z+1.0)*(er.z+1.0));"
+        "      envtc = er.xy / max(em, 0.001) + 0.5; }\n"
         "    cpri = color * float4(diff, dcm.a);\n"
         "    csec = float4(spec, 0.0);\n"
         "    oPosition = mul(projection, V);\n"
@@ -211,6 +215,7 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
         #endif
 
         "varying vec2 tc;\n"
+        "varying vec2 envtc;\n"
         "varying vec4 cpri;\n"
         "varying vec4 csec;\n"
 
@@ -292,27 +297,36 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
     GLuint textureShader = pglProgram::CompileShader(GL_FRAGMENT_SHADER,
         "precision mediump float;\n"
         "varying vec2 tc;\n"
+        "varying vec2 envtc;\n"
         "varying vec4 cpri;\n"
         "varying vec4 csec;\n"
 
         "uniform sampler2D tex;\n"
+        "uniform sampler2D refl;\n"
+        "uniform vec4 envblend;\n"
 
         "void main() {\n"
-        "    gl_FragColor = texture2D(tex, tc) * cpri + csec;\n"
+        "    vec4 c = texture2D(tex, tc) * cpri + csec;\n"
+        "    c.rgb += texture2D(refl, envtc).rgb * envblend.rgb;\n"
+        "    gl_FragColor = c;\n"
         "}\n"
     );
 
     GLuint alphaTestShader = pglProgram::CompileShader(GL_FRAGMENT_SHADER,
         "precision mediump float;\n"
         "varying vec2 tc;\n"
+        "varying vec2 envtc;\n"
         "varying vec4 cpri;\n"
         "varying vec4 csec;\n"
 
         "uniform float alpharef;\n"
         "uniform sampler2D tex;\n"
+        "uniform sampler2D refl;\n"
+        "uniform vec4 envblend;\n"
 
         "void main() {\n"
         "    vec4 c = texture2D(tex, tc) * cpri + csec;\n"
+        "    c.rgb += texture2D(refl, envtc).rgb * envblend.rgb;\n"
         "    if (c.a < alpharef) discard;\n"
         "    gl_FragColor = c;\n"
         "}\n"

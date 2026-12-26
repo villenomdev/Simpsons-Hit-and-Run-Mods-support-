@@ -18,12 +18,14 @@ pddiShadeColourTable pglMat::colourTable[] =
     {PDDI_SP_DIFFUSE  , SHADE_COLOUR(&pglMat::SetDiffuse)},
     {PDDI_SP_EMISSIVE , SHADE_COLOUR(&pglMat::SetEmissive)},
     {PDDI_SP_SPECULAR , SHADE_COLOUR(&pglMat::SetSpecular)},
+    {PDDI_SP_ENVBLEND , SHADE_COLOUR(&pglMat::SetEnvBlend)},
     {PDDI_SP_NULL , NULL}
 };
 
 pddiShadeTextureTable pglMat::textureTable[] = 
 {
     {PDDI_SP_BASETEX , SHADE_TEXTURE(&pglMat::SetTexture)},
+    {PDDI_SP_REFLMAP , SHADE_TEXTURE(&pglMat::SetReflectionMap)},
     {PDDI_SP_NULL , NULL}
 };
 
@@ -94,6 +96,8 @@ pglMat::pglMat(pglContext* c)
     {
         texEnv[i].enabled = false;
         texEnv[i].texture = NULL;
+        texEnv[i].reflectionMap = NULL;
+        texEnv[i].envBlend.Set(0,0,0,0);
         texEnv[i].uvSet = i;
         texEnv[i].texGen = PDDI_TEXGEN_NONE;
         texEnv[i].uvMode = PDDI_UV_CLAMP;
@@ -123,8 +127,12 @@ pglMat::pglMat(pglContext* c)
 pglMat::~pglMat() 
 {
     for(int i = 0; i < pglMaxPasses; i++)
+    {
         if(texEnv[i].texture)
             texEnv[i].texture->Release();
+        if(texEnv[i].reflectionMap)
+            texEnv[i].reflectionMap->Release();
+    }
 }
 
 
@@ -156,6 +164,22 @@ void pglMat::SetTexture(pddiTexture* t)
 
     if(texEnv[pass].texture)
         texEnv[pass].texture->AddRef();
+}
+
+void pglMat::SetReflectionMap(pddiTexture* t)
+{
+    if(t == texEnv[pass].reflectionMap)
+        return;
+    if(texEnv[pass].reflectionMap)
+        texEnv[pass].reflectionMap->Release();
+    texEnv[pass].reflectionMap = (pglTexture*)t;
+    if(texEnv[pass].reflectionMap)
+        texEnv[pass].reflectionMap->AddRef();
+}
+
+void pglMat::SetEnvBlend(pddiColour colour)
+{
+    texEnv[pass].envBlend = colour;
 }
 
 void pglMat::SetUVMode(int mode) 
@@ -270,6 +294,20 @@ void pglMat::SetDevPass(unsigned pass)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, uvTable[texEnv[i].uvMode]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, uvTable[texEnv[i].uvMode]);
     }
+
+    // Environment reflection (car paint etc.): bind REFL map on unit 1.
+    // envBlend is zero unless the vehicle broadcasts ENVBLEND, so
+    // materials without reflection are unchanged.
+    glActiveTexture(GL_TEXTURE1);
+    if(texEnv[i].reflectionMap)
+    {
+        texEnv[i].reflectionMap->SetGLState();
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glActiveTexture(GL_TEXTURE0);
 
     if(texEnv[i].alphaBlendMode == PDDI_BLEND_NONE)
     {
