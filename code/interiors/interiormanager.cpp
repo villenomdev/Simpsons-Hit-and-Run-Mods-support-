@@ -46,6 +46,7 @@
 #include <presentation/gui/ingame/guiscreenhud.h>
 #include <presentation/gui/ingame/guiscreenletterbox.h>
 #include <presentation/presentation.h>
+#include <debug/gamelog.h>
 #include <render/RenderManager/RenderLayer.h>
 #include <render/RenderManager/RenderManager.h>
 #include <render/RenderManager/WorldRenderLayer.h>
@@ -1399,7 +1400,9 @@ void InteriorManager::Enter(InteriorEntranceLocator* entry, Character* pCharacte
     // appears and hits his cue in the interior so disable controller input.
     //
     pCharacter->GetController()->SetActive( false );
-    
+    GameLog_Recordf( "Control",
+        "Interior entry: player controller disabled until iris wipe open" );
+
     rmt::Matrix transform = entry->GetTransform();
     rmt::Vector standPosition;
     entry->GetLocation( &standPosition ) ;
@@ -1557,7 +1560,9 @@ void InteriorManager::HandleEvent( EventEnum id, void* pEventData )
         {
             Character* pCharacter = GetCharacterManager()->GetCharacter( PLAYER_ONE );
             pCharacter->GetController()->SetActive( true );
-            
+            GameLog_Recordf( "Control",
+                "Iris wipe open: player controller re-enabled (state=%d)", (int)mState );
+
             if(mState == ENTER)
             {
                 mState = INSIDE;
@@ -1601,6 +1606,8 @@ void InteriorManager::HandleEvent( EventEnum id, void* pEventData )
             Character* pCharacter = GetCharacterManager()->GetCharacter( PLAYER_ONE );
             pCharacter->GetController()->SetIntention( CharacterController::NONE );
             pCharacter->GetController()->SetActive( false );
+            GameLog_Recordf( "Control",
+                "Interior exit: player controller disabled until iris wipe open" );
             mState = EXIT;
         }
         break;
