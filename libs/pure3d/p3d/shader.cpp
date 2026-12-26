@@ -173,6 +173,12 @@ tEntity* tShaderLoader::LoadObject(tChunkFile* f, tEntityStore* store)
                         foundEvilChainlink = true;
                     }
 
+                    if(!tex)
+                    {
+                        // e.g. EnvMap.bmp reflection map not in inventory yet:
+                        // material renders without reflection (flat/grey paint).
+                        p3d::printf("[Shader] texture '%s' for shader '%s' not found\n", texName, name);
+                    }
                     shader->SetTexture(param, tex);
                 }
                 break;
