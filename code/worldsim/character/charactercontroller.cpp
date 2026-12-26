@@ -5,6 +5,7 @@
 #include <worldsim/character/character.h>
 #include <input/inputmanager.h>
 #include <mission/gameplaymanager.h>
+#include <debug/gamelog.h>
 
 #include <camera/supercammanager.h>
 #include <camera/supercamcentral.h>
@@ -266,7 +267,20 @@ mbCameraChange( false )
 void CameraRelativeCharacterController::Create( Character* pCharacter,
                                                 CharacterMappable* pCharacterMappable )
 {
-MEMTRACK_PUSH_GROUP( "Character Controller" );   
+MEMTRACK_PUSH_GROUP( "Character Controller" );
+    // Reassigning the (shared) player controller means control is
+    // being handed back (in/out of car, mission placement).  An
+    // interior entry/exit sequence disables it with SetActive(false)
+    // and only the iris-wipe-open event re-enables it; if a mission
+    // load interrupts that transition the flag stayed false forever
+    // and the character could not move at all.  Never carry a stale
+    // inactive flag into a fresh controller assignment.
+    if( !mActive )
+    {
+        GameLog_Recordf( "Control",
+            "Player controller re-enabled on Create (was inactive)" );
+    }
+    mActive = true;
     SetCharacter( pCharacter );
     SetCharacterMappable( pCharacterMappable );
     pCharacterMappable->SetCharacterController( this );
