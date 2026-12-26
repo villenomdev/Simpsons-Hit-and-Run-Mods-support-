@@ -31,6 +31,7 @@
 #include <worldsim/redbrick/vehiclecontroller/humanvehiclecontroller.h>
 #include <worldsim/redbrick/vehiclecontroller/vehiclemappable.h>
 #include <input/inputmanager.h>
+#include <debug/gamelog.h>
 
 #include <ai/vehicle/vehicleai.h>
 
@@ -615,6 +616,14 @@ void Avatar::SetOutOfCarController( void )
     //
     CharacterMappable* pCharacterMappable = mpAvatarInputManager->mpBipedCharacterMappable;
     CameraRelativeCharacterController* pCharacterController = mpAvatarInputManager->mpCameraRelativeCharacterController;
+    // On foot means the player drives the character: clear any stale
+    // inactive flag left by an interrupted interior transition.
+    if( !pCharacterController->IsActive() )
+    {
+        GameLog_Recordf( "Control",
+            "Player controller was inactive in SetOutOfCarController, re-enabling" );
+    }
+    pCharacterController->SetActive( true );
     pCharacterController->Create( mpCharacter, pCharacterMappable );
 
     // Register the new character controller.
