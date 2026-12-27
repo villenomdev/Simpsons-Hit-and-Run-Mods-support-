@@ -25,6 +25,7 @@
 #include <string.h>
 #include <math.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 
 namespace choreo
@@ -702,7 +703,10 @@ static void choreoBreakToDebugger()
 #elif defined(RAD_PS2)
     asm( ".word 0x0000004d"); // break instruction on PS2
 #else
-   while(1){/* nop */}; // if we don't have a trap instruction, just loop so that the debugger can connect
+   // Round 27: never spin forever on Android/Linux. A choreo script
+   // error (e.g. a .cho referencing an animation that is not loaded)
+   // used to hang the loading screen here with no log at all.
+   return;
 #endif
 }
 
@@ -744,7 +748,15 @@ bool ScriptReader::DefaultErrorHandler(ScriptReader* script, void* context)
     script->GetErrorMessage(errorMsg, sizeof(errorMsg));
 
     choreoPrintDebugMessage(errorMsg);
+#if defined(WIN32) && !defined(RAD_ANDROID)
     choreoMessageBox(errorMsg);
+#else
+    // Round 27: log and skip the offending struct (the old Windows
+    // IGNORE behaviour) instead of breaking into an infinite loop.
+    // HandleError() clears the error when we return true, so the
+    // rest of the bank still loads and the load callback fires.
+    printf("[Choreo] Script error skipped: %s\n", errorMsg);
+#endif
 
     return true;
 }
