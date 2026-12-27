@@ -133,6 +133,13 @@ FeGroup* FeProjectChunkHandler::LoadGroupChunk( tChunkFile* file )
             }
         }
         file->EndChunk();
+        if( subEntity == NULL )
+        {
+            // Unknown chunk type, or a loader that returns NULL (e.g.
+            // MOVIE): skip it instead of dereferencing NULL in SetParent.
+            SDL_Log("[Scrooby] Skipping unhandled group subchunk 0x%x", returnMeId);
+            continue;
+        }
         subEntity->SetParent( returnMe );
         returnMe->AddChild( subEntity );
     }
@@ -194,15 +201,19 @@ tEntity* FeProjectChunkHandler::LoadObject( tChunkFile* file, tEntityStore* stor
         if ( chunkid == Pure3D::Scrooby::SCREEN )
         {
             FeScreen* screen = LoadScreenChunk( file );
-            rAssert( screen != NULL );
-            pProject->AddChild( screen );
+            if( screen != NULL )
+            {
+                pProject->AddChild( screen );
+            }
         }
         else if ( chunkid == Pure3D::Scrooby::PAGE )
         {
             FePage* page = LoadPageChunk( file );
-            rAssert( page != NULL );
-            // We're just going to store this, then we'll wait for the screens to claim them
-            store->Store( page );
+            if( page != NULL )
+            {
+                // We're just going to store this, then we'll wait for the screens to claim them
+                store->Store( page );
+            }
         }
         else
         {
@@ -289,6 +300,15 @@ FeLayer* FeProjectChunkHandler::LoadLayerChunk( tChunkFile* file )
             }
         }
         file->EndChunk();
+        if( subEntity == NULL )
+        {
+            // Unknown chunk type, or a loader that returns NULL (e.g.
+            // MOVIE): skip it instead of dereferencing NULL in SetParent.
+            // This was the Some Law Enforcement bootup.p3d crash:
+            // FeDrawable::SetParent with this == NULL from LoadLayerChunk.
+            SDL_Log("[Scrooby] Skipping unhandled layer '%s' subchunk 0x%x", name, chunkId);
+            continue;
+        }
         subEntity->SetParent( returnMe );
         returnMe->AddChild( subEntity );
     }
@@ -347,8 +367,11 @@ FePage* FeProjectChunkHandler::LoadPageChunk( tChunkFile* file )
         case Pure3D::Scrooby::LAYER :
             {
                 FeLayer* subLayer = this->LoadLayerChunk( file );
-                subLayer->SetParent( returnMe );
-                returnMe->AddChild( subLayer );
+                if( subLayer != NULL )
+                {
+                    subLayer->SetParent( returnMe );
+                    returnMe->AddChild( subLayer );
+                }
                 break;
             }
         case Pure3D::Scrooby::RESOURCEIMAGE :
@@ -602,8 +625,11 @@ FeScreen* FeProjectChunkHandler::LoadScreenChunk( tChunkFile* file )
         case Pure3D::Scrooby::PAGE :
             {
                 FePage* subPage = this->LoadPageChunk( file );
-                subPage->SetParent( returnMe );
-                returnMe->AddChild( subPage );
+                if( subPage != NULL )
+                {
+                    subPage->SetParent( returnMe );
+                    returnMe->AddChild( subPage );
+                }
                 break;
             }
         default:
