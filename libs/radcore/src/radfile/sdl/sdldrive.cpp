@@ -449,6 +449,23 @@ static void EnsureModIniLoaded()
     // mods root for a CustomFiles.ini either.
 }
 
+static bool s_SafeFrontend = false;
+
+// Safe Frontend means the whole vanilla menu: bypassing only the Scrooby
+// project files (bootup/frontend.p3d) while still serving the mod's
+// backend.p3d and resource/pure3d files (camset, character models) mixes
+// vanilla pages with the mod's cameras/scene and breaks the new-game
+// screen. Bypass the entire scrooby tree so pages and resources match.
+static bool IsSafeFrontendAsset( const std::string& cleanName )
+{
+    static const char* kScroobyPrefix = "art/frontend/scrooby/";
+    if( strncasecmp( cleanName.c_str(), kScroobyPrefix, strlen( kScroobyPrefix ) ) == 0 )
+    {
+        return true;
+    }
+    return strcasecmp( cleanName.c_str(), "art/frontend/frontend.p3d" ) == 0;
+}
+
 bool radSdlDriveGetRedirectedPath( const char* rawFileName, char* outRedirected, size_t outSize )
 {
     if( !s_ModsEnabled || rawFileName == NULL || rawFileName[0] == '\0' || outRedirected == NULL || outSize == 0 )
@@ -458,6 +475,12 @@ bool radSdlDriveGetRedirectedPath( const char* rawFileName, char* outRedirected,
 
     EnsureModIniLoaded();
 
+    if( s_SafeFrontend && IsSafeFrontendAsset( NormalizeModPath( rawFileName ) ) )
+    {
+        LOGI("[Mods] Safe Frontend: not redirecting menu asset '%s'", rawFileName);
+        return false;
+    }
+
     if( s_ModPathRedirections.empty() )
     {
         return false;
@@ -466,6 +489,11 @@ bool radSdlDriveGetRedirectedPath( const char* rawFileName, char* outRedirected,
     std::string redirected;
     if( CheckPathRedirection( rawFileName, redirected ) )
     {
+        if( s_SafeFrontend && IsSafeFrontendAsset( NormalizeModPath( redirected ) ) )
+        {
+            LOGI("[Mods] Safe Frontend: not redirecting '%s' into menu asset '%s'", rawFileName, redirected.c_str());
+            return false;
+        }
         strncpy( outRedirected, redirected.c_str(), outSize - 1 );
         outRedirected[ outSize - 1 ] = '\0';
         LOGI("[Mods] radSdlDriveGetRedirectedPath: '%s' -> '%s'", rawFileName, outRedirected);
@@ -503,8 +531,6 @@ bool radSdlDriveIsOccluded( const char* rawFileName )
 
     return false;
 }
-
-static bool s_SafeFrontend = false;
 
 void radSdlDriveSetModsConfig( bool enabled, const char* modsDir, const char* activeMod, bool safeFrontend )
 {
@@ -1142,15 +1168,10 @@ static bool FindModFile( const char* rawFileName, char* outPath, size_t outSize 
         return false;
     }
 
-    if( s_SafeFrontend )
+    if( s_SafeFrontend && IsSafeFrontendAsset( cleanName ) )
     {
-        if( strcasecmp( cleanName.c_str(), "art/frontend/scrooby/frontend.p3d" ) == 0 ||
-            strcasecmp( cleanName.c_str(), "art/frontend/frontend.p3d" ) == 0 ||
-            strcasecmp( cleanName.c_str(), "art/frontend/scrooby/bootup.p3d" ) == 0 )
-        {
-            LOGI("[Mods] Safe Frontend: bypassing mod menu asset '%s'", cleanName.c_str());
-            return false;
-        }
+        LOGI("[Mods] Safe Frontend: bypassing mod menu asset '%s'", cleanName.c_str());
+        return false;
     }
 
     if( radSdlDriveIsOccluded( cleanName.c_str() ) )
@@ -1164,6 +1185,11 @@ static bool FindModFile( const char* rawFileName, char* outPath, size_t outSize 
     {
         targetName = redirected;
         LOGI("[Mods] Path redirection in FindModFile: '%s' -> '%s'", cleanName.c_str(), targetName.c_str());
+        if( s_SafeFrontend && IsSafeFrontendAsset( NormalizeModPath( targetName ) ) )
+        {
+            LOGI("[Mods] Safe Frontend: bypassing redirected menu asset '%s'", targetName.c_str());
+            return false;
+        }
     }
 
     std::string luaResolved;
