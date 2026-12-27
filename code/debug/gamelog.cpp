@@ -20,6 +20,7 @@
 #include <time.h>
 #include <vector>
 #include <string>
+#include <map>
 #include <mutex>
 #include <signal.h>
 #include <unistd.h>
@@ -32,6 +33,7 @@
     #include <android/log.h>
     #include <SDL.h>
     #include <jni.h>
+    #include <sys/system_properties.h>
 #endif
 
 namespace
@@ -47,6 +49,45 @@ namespace
     char s_savedPath[ 512 ] = { 0 };
     char s_activeModName[ 256 ] = "None";
     char s_activeModsDir[ 512 ] = "/storage/emulated/0/Simpsons Hit and Run/mods";
+
+    // Deduplicated diagnostic counters for the end-of-mission summary.
+    const size_t MAX_TRACKED_MISSING_FILES = 200;
+    const size_t MAX_TRACKED_UNKNOWN_COMMANDS = 100;
+    std::map<std::string, unsigned int> s_missingFiles;
+    unsigned int s_missingFilesOverflow = 0;
+    std::map<std::string, unsigned int> s_unknownCommands;
+    unsigned int s_unknownCommandsOverflow = 0;
+
+    void NoteMissingFileInternal( const std::string& path )
+    {
+        if( path.empty() ) return;
+        std::map<std::string, unsigned int>::iterator it = s_missingFiles.find( path );
+        if( it != s_missingFiles.end() ) { it->second++; return; }
+        if( s_missingFiles.size() >= MAX_TRACKED_MISSING_FILES ) { s_missingFilesOverflow++; return; }
+        s_missingFiles[ path ] = 1;
+    }
+
+    // Recognise the existing not-found lines so every caller benefits
+    // without new plumbing: "File not found on disk or in RCF: 'x'"
+    // and "Couldn't open asset 'x'".
+    void ScanForMissingFile( const char* message )
+    {
+        static const char* markers[] = { "File not found on disk or in RCF: '", "Couldn't open asset '" };
+        for( size_t i = 0; i < sizeof( markers ) / sizeof( markers[ 0 ] ); i++ )
+        {
+            const char* start = strstr( message, markers[ i ] );
+            if( start != NULL )
+            {
+                start += strlen( markers[ i ] );
+                const char* end = strchr( start, '\'' );
+                if( end != NULL && end > start )
+                {
+                    NoteMissingFileInternal( std::string( start, end ) );
+                }
+                return;
+            }
+        }
+    }
 
     void EnsureDirectoryExists( const std::string& path )
     {
@@ -178,6 +219,16 @@ namespace
                 fprintf( fp, "The Simpsons: Hit & Run - Diagnostic Game Log\n" );
                 fprintf( fp, "Target file:     %s\n", filePath.c_str() );
                 fprintf( fp, "App Version:     v0.93.40 (versionCode 133)\n" );
+                fprintf( fp, "Compiled:        %s %s\n", __DATE__, __TIME__ );
+#if defined(RAD_ANDROID)
+                {
+                    char androidRelease[ PROP_VALUE_MAX ] = { 0 };
+                    __system_property_get( "ro.build.version.release", androidRelease );
+                    fprintf( fp, "Platform:        Android %s\n", androidRelease[ 0 ] ? androidRelease : "?" );
+                }
+#else
+                fprintf( fp, "Platform:        non-Android\n" );
+#endif
                 fprintf( fp, "Architecture:    %s\n", abi );
                 fprintf( fp, "Session started: %s\n", startStr );
                 fprintf( fp, "Active Mod:      %s\n", s_activeModName );
@@ -430,6 +481,7 @@ void GameLog::Initialize()
 
 void GameLog::SetActiveMod( const char* modName, const char* modsDir )
 {
+    {
     std::lock_guard<std::mutex> lock( s_mutex );
     if( modName != NULL && modName[ 0 ] != '\0' )
     {
@@ -441,10 +493,60 @@ void GameLog::SetActiveMod( const char* modName, const char* modsDir )
         strncpy( s_activeModsDir, modsDir, sizeof( s_activeModsDir ) - 1 );
         s_activeModsDir[ sizeof( s_activeModsDir ) - 1 ] = '\0';
     }
+    }
+    Logf( "GameLog", "[Header] active mod='%s'", s_activeModName );
+}
+
+void GameLog::NoteUnknownScriptCommand( const char* command, const char* scriptFile, int line, const char* reason )
+{
+    if( command == NULL || command[ 0 ] == '\0' ) return;
+    std::string key = std::string( command ) + " (" + ( reason ? reason : "unknown" ) + ")";
+    bool first = false;
+    {
+        std::lock_guard<std::mutex> lock( s_mutex );
+        std::map<std::string, unsigned int>::iterator it = s_unknownCommands.find( key );
+        if( it != s_unknownCommands.end() ) { it->second++; }
+        else if( s_unknownCommands.size() >= MAX_TRACKED_UNKNOWN_COMMANDS ) { s_unknownCommandsOverflow++; }
+        else { s_unknownCommands[ key ] = 1; first = true; }
+    }
+    if( first )
+    {
+        Logf( "Script", "[Script] unknown/unimplemented command '%s' in %s line %d (%s); further repeats counted in summary",
+              command, scriptFile ? scriptFile : "?", line, reason ? reason : "unknown" );
+    }
+}
+
+void GameLog::LogDiagnosticSummary( const char* reason )
+{
+    std::map<std::string, unsigned int> missing;
+    std::map<std::string, unsigned int> unknown;
+    unsigned int missingOverflow = 0;
+    unsigned int unknownOverflow = 0;
+    {
+        std::lock_guard<std::mutex> lock( s_mutex );
+        missing = s_missingFiles;
+        unknown = s_unknownCommands;
+        missingOverflow = s_missingFilesOverflow;
+        unknownOverflow = s_unknownCommandsOverflow;
+    }
+    Logf( "GameLog", "[Summary] (%s) missing files: %zu distinct%s; unknown script commands: %zu distinct%s",
+          reason ? reason : "?", missing.size(),
+          missingOverflow ? " (+overflow, cap reached)" : "",
+          unknown.size(),
+          unknownOverflow ? " (+overflow, cap reached)" : "" );
+    for( std::map<std::string, unsigned int>::iterator it = missing.begin(); it != missing.end(); ++it )
+    {
+        Logf( "GameLog", "[Summary] missing x%u '%s'", it->second, it->first.c_str() );
+    }
+    for( std::map<std::string, unsigned int>::iterator it = unknown.begin(); it != unknown.end(); ++it )
+    {
+        Logf( "GameLog", "[Summary] unknown command x%u '%s'", it->second, it->first.c_str() );
+    }
 }
 
 void GameLog::Shutdown()
 {
+    LogDiagnosticSummary( "shutdown" );
     std::lock_guard<std::mutex> lock( s_mutex );
     if( !s_enabled )
     {
@@ -555,6 +657,8 @@ void GameLog::LogTagged( const char* tag, const char* message )
         time( &s_startTime );
         s_initialized = true;
     }
+
+    ScanForMissingFile( message );
 
     char timeStr[ 64 ];
     FormatTimestamp( timeStr, sizeof( timeStr ) );

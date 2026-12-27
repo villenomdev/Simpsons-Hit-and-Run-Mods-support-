@@ -33,6 +33,10 @@ public:
 
     static void SetActiveMod( const char* modName, const char* modsDir );
 
+    // Diagnostic summaries (deduplicated, capped; no personal data)
+    static void NoteUnknownScriptCommand( const char* command, const char* scriptFile, int line, const char* reason );
+    static void LogDiagnosticSummary( const char* reason );
+
     static void SaveToFile();
     static void Flush();
 
