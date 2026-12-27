@@ -2056,7 +2056,7 @@ bool Console::Evaluate( const char* string, const char* fileName )
                 //else print out the help string, but continue processing the string
                 else
                 {
-                    Printf("ConERR file %s line %d - invalid arg list for function: %s()", mFileName, mLineNumber, mArgv[0]);
+                    GameLog::NoteUnknownScriptCommand( mArgv[0], mFileName, mLineNumber, "invalid arg list" );
                     //Printf(mFunctionTable[i]->help);
 
                     rTuneAssert( 0 );
@@ -2112,7 +2112,7 @@ bool Console::Evaluate( const char* string, const char* fileName )
         //if we didn't find the function, print an error msg, but go on to the next...
         if (! found)
         {
-            Printf("ConERR file %s line %d - console function not found: %s", mFileName, mLineNumber, mArgv[0]);
+            GameLog::NoteUnknownScriptCommand( mArgv[0], mFileName, mLineNumber, "function not found" );
             rTuneAssert( 0 );
 
             //since the function couldn't be found, don't forget to skip past the ';'
