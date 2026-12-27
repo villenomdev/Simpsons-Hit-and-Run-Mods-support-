@@ -52,6 +52,25 @@ namespace
                controller->GetUID() == cameraControllerUID;
     }
 
+    bool HasFrontendCameraTrack( tMultiController* controller )
+    {
+        static const tUID cameraTrackUID =
+            tEntity::MakeUID( "CAM_FE_Camera" );
+        if( controller == NULL )
+        {
+            return false;
+        }
+        for( unsigned i = 0; i < controller->GetNumTracks(); ++i )
+        {
+            tFrameController* track = controller->GetTrack( i );
+            if( track != NULL && track->GetUID() == cameraTrackUID )
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     const char* KnownFrontendEntityName( tEntity* entity,
                                          const char* knownName )
     {
@@ -348,8 +367,16 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
         // applied at all and the menu rendered black. Advance the
         // scene normally (props/visibility tracks keep animating),
         // then re-apply frame 0 on just the camera track.
-        if( IsFrontendCameraController( m_MultiController ) &&
-            ModLoader_NoMainMenuCameraAnimations() )
+        //
+        // Every frontend Pure3dObject loads its own resource file,
+        // and each file carries its own FE_Camera instance plus a
+        // CAM_FE_Camera track in its controller. Holding only the
+        // camset object's FE_CameraController (round 25) left the
+        // gag/TV/homer/glow objects rendering through camera
+        // instances that kept sweeping the vanilla animation, so
+        // the menu still showed a huge close-up. Hold the camera
+        // track in every controller, whatever object owns it.
+        if( ModLoader_NoMainMenuCameraAnimations() )
         {
             m_MultiController->Advance( deltaTime );
             static const tUID cameraTrackUID =
@@ -368,10 +395,13 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
                     heldCamera = true;
                 }
             }
-            if( !heldCamera )
+            if( !heldCamera &&
+                IsFrontendCameraController( m_MultiController ) )
             {
-                // No identifiable camera track: hold the whole
-                // controller, but still apply the pose.
+                // The camera controller itself has no identifiable
+                // camera track: hold the whole controller, but
+                // still apply the pose. Other objects without a
+                // camera track animate normally.
                 m_MultiController->SetFrame( 0.0f );
                 m_MultiController->Advance( 0.0f );
             }
@@ -491,8 +521,10 @@ void FePure3dObject::Render()
             m_Camera ? m_Camera->GetNearPlane() : 0.0f,
             m_Camera ? m_Camera->GetFarPlane() : 0.0f,
             ModLoader_NoMainMenuCameraAnimations(),
-            ( IsFrontendCameraController( m_MultiController ) &&
-              ModLoader_NoMainMenuCameraAnimations() ) ? 1 : 0,
+            ( ModLoader_NoMainMenuCameraAnimations() &&
+              ( HasFrontendCameraTrack( m_MultiController ) ||
+                IsFrontendCameraController( m_MultiController ) ) )
+                ? 1 : 0,
             camPos.x, camPos.y, camPos.z,
             camLook.x, camLook.y, camLook.z );
 #endif
