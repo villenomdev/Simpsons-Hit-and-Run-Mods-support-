@@ -74,7 +74,11 @@ class LSPA:
             offset = struct.unpack("<I", info[10:14])[0]
         rel = f"{parent_rel}/{name}" if parent_rel else name
         disk_path = os.path.join(out_dir, *rel.split("/"))
-        if offset == 0:
+        if offset == 0 and size > 0:
+            # Directory. A zero node (offset 0, size 0, e.g.
+            # CustomFiles/djhcocky in Some Law Enforcement) still has a
+            # trailing block, so it goes through the file path below to
+            # consume it; treating it as a 0-child directory desyncs.
             self.dirs += 1
             os.makedirs(disk_path, exist_ok=True)
             for _ in range(size & 0xFFFF):
