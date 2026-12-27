@@ -395,66 +395,27 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
         // holding frame 0; the next transition's SetFrameRange()
         // re-imposes its range on all tracks, so nothing else
         // is affected.
+        // Round 27 held only the CAM track at frame 0 while the
+        // other 20 FE_CameraController tracks ran the 721..770
+        // intro transition and parked at frame 770. Camera pose
+        // at 0 and 770 is identical, but the visibility tracks
+        // are not: PVIS_joint9 (the camera-attached backdrop /
+        // black iris cylinder mods author as their menu
+        // background, visible only frames 0..79) is hidden at
+        // 770, and the EXP close/group2 tracks differ too.
+        // Build 104 therefore had the correct camera but no
+        // backdrop: cyan clear colour with floating vanilla gag
+        // objects behind the logo. The authored static menu
+        // state is the whole controller at frame 0, so hold
+        // every track of the FE_CameraController there. Other
+        // frontend objects (gag/TV/racecar/homer/glow) keep
+        // animating normally behind/in front of the backdrop.
         if( ModLoader_NoMainMenuCameraAnimations() )
         {
-            m_MultiController->Advance( deltaTime );
-            static const tUID cameraTrackUID =
-                tEntity::MakeUID( "CAM_FE_Camera" );
-            bool heldCamera = false;
-            for( unsigned i = 0;
-                 i < m_MultiController->GetNumTracks(); ++i )
+            if( IsFrontendCameraController( m_MultiController ) ||
+                HasFrontendCameraTrack( m_MultiController ) )
             {
-                tFrameController* track =
-                    m_MultiController->GetTrack( i );
-                if( track != NULL &&
-                    track->GetUID() == cameraTrackUID )
-                {
-                    track->SetFrameRange( 0.0f,
-                                          track->GetNumFrames() );
-                    track->SetFrame( 0.0f );
-                    track->Advance( 0.0f );
-                    heldCamera = true;
-#if defined(RAD_ANDROID)
-                    // Prove the hold on device: a few lines only,
-                    // showing the frame actually applied and the
-                    // resulting shared-camera pose. Expected
-                    // heldFrame=0.00 and camPos near the authored
-                    // frame-0 pose, not a transition start pose.
-                    static int s_holdLogCount = 0;
-                    if( s_holdLogCount < 4 )
-                    {
-                        ++s_holdLogCount;
-                        rmt::Vector camPos( 0.0f, 0.0f, 0.0f );
-                        if( m_Camera != NULL )
-                        {
-                            m_Camera->GetWorldPosition( &camPos );
-                        }
-                        RadSdlDrive_LogModMessage(
-                            "[Frontend] NoMainMenuCameraAnimations "
-                            "hold alias='%s' controllerUID=%llx "
-                            "heldFrame=%.2f camPtr=%p "
-                            "camPos=(%.3f,%.3f,%.3f)",
-                            m_alias
-                                ? static_cast<const char*>( *m_alias )
-                                : "(null)",
-                            (unsigned long long)
-                                m_MultiController->GetUID(),
-                            track->GetFrame(),
-                            static_cast<void*>( m_Camera ),
-                            camPos.x, camPos.y, camPos.z );
-                    }
-#endif
-                }
-            }
-            if( !heldCamera &&
-                IsFrontendCameraController( m_MultiController ) )
-            {
-                // The camera controller itself has no identifiable
-                // camera track: hold the whole controller, but
-                // still apply the pose. Other objects without a
-                // camera track animate normally. Widen every
-                // track's range first, for the same clamping
-                // reason as above.
+                unsigned tracksHeld = 0;
                 for( unsigned i = 0;
                      i < m_MultiController->GetNumTracks(); ++i )
                 {
@@ -464,10 +425,41 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
                     {
                         track->SetFrameRange(
                             0.0f, track->GetNumFrames() );
+                        track->SetFrame( 0.0f );
+                        track->Advance( 0.0f );
+                        ++tracksHeld;
                     }
                 }
-                m_MultiController->SetFrame( 0.0f );
-                m_MultiController->Advance( 0.0f );
+#if defined(RAD_ANDROID)
+                static int s_holdLogCount = 0;
+                if( s_holdLogCount < 4 )
+                {
+                    ++s_holdLogCount;
+                    rmt::Vector camPos( 0.0f, 0.0f, 0.0f );
+                    if( m_Camera != NULL )
+                    {
+                        m_Camera->GetWorldPosition( &camPos );
+                    }
+                    RadSdlDrive_LogModMessage(
+                        "[Frontend] NoMainMenuCameraAnimations "
+                        "hold alias='%s' controllerUID=%llx "
+                        "heldFrame=0.00 tracksHeld=%u/%u "
+                        "camPtr=%p camPos=(%.3f,%.3f,%.3f)",
+                        m_alias
+                            ? static_cast<const char*>( *m_alias )
+                            : "(null)",
+                        (unsigned long long)
+                            m_MultiController->GetUID(),
+                        tracksHeld,
+                        m_MultiController->GetNumTracks(),
+                        static_cast<void*>( m_Camera ),
+                        camPos.x, camPos.y, camPos.z );
+                }
+#endif
+            }
+            else
+            {
+                m_MultiController->Advance( deltaTime );
             }
             return;
         }
