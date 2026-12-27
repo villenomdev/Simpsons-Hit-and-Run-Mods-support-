@@ -37,6 +37,32 @@
 // Implemented in libs/radcore modloader_lua.cpp: true when the active
 // mod requires the NoMainMenuCameraAnimations hack.
 extern "C" int ModLoader_NoMainMenuCameraAnimations( void );
+
+namespace
+{
+    // Entity text names are not stored in release builds:
+    // tEntity::GetName() always returns "NO_NAME_TEXT" there
+    // (see p3d/entity.hpp). Compare UIDs instead, which are
+    // always present and are what inventory lookup uses.
+    bool IsFrontendCameraController( tMultiController* controller )
+    {
+        static const tUID cameraControllerUID =
+            tEntity::MakeUID( "FE_CameraController" );
+        return controller != NULL &&
+               controller->GetUID() == cameraControllerUID;
+    }
+
+    const char* KnownFrontendEntityName( tEntity* entity,
+                                         const char* knownName )
+    {
+        if( entity == NULL )
+        {
+            return "(null)";
+        }
+        return entity->GetUID() == tEntity::MakeUID( knownName )
+            ? knownName : "(other)";
+    }
+}
 #if defined(RAD_ANDROID)
 extern "C" void RadSdlDrive_LogModMessage( const char* fmt, ... );
 #endif
@@ -314,9 +340,7 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
         // animation sweeps through the gag scene in close-up and
         // ruins it. Hold the camera controller at its first frame.
         // Other controllers (character previews etc.) still advance.
-        const char* controllerName = m_MultiController->GetName();
-        if( controllerName != NULL &&
-            strcmp( controllerName, "FE_CameraController" ) == 0 &&
+        if( IsFrontendCameraController( m_MultiController ) &&
             ModLoader_NoMainMenuCameraAnimations() )
         {
             m_MultiController->SetFrame( 0.0f );
@@ -401,15 +425,34 @@ void FePure3dObject::Render()
             }
         }
 #if defined(RAD_ANDROID)
+        float minFrame = 0.0f;
+        float maxFrame = 0.0f;
+        if( m_MultiController != NULL )
+        {
+            m_MultiController->GetFrameRange( minFrame, maxFrame );
+        }
         RadSdlDrive_LogModMessage(
-            "[Frontend] Pure3dObject '%s' camera='%s' controller='%s' "
-            "frame=%.2f noMainMenuCameraAnimations=%d",
+            "[Frontend] Pure3dObject '%s' camera='%s' cameraUID=%llx "
+            "controller='%s' controllerUID=%llx frame=%.2f "
+            "range=%.2f..%.2f tracks=%u fovDeg=%.2f aspect=%.4f "
+            "near=%.3f far=%.1f noMainMenuCameraAnimations=%d frozen=%d",
             m_alias ? static_cast<const char*>(*m_alias) : "(null)",
-            ( m_Camera && m_Camera->GetName() ) ? m_Camera->GetName() : "(null)",
-            ( m_MultiController && m_MultiController->GetName() )
-                ? m_MultiController->GetName() : "(null)",
+            KnownFrontendEntityName( m_Camera, "FE_Camera" ),
+            m_Camera ? (unsigned long long)m_Camera->GetUID() : 0ULL,
+            KnownFrontendEntityName( m_MultiController,
+                                     "FE_CameraController" ),
+            m_MultiController
+                ? (unsigned long long)m_MultiController->GetUID() : 0ULL,
             m_MultiController ? m_MultiController->GetFrame() : -1.0f,
-            ModLoader_NoMainMenuCameraAnimations() );
+            minFrame, maxFrame,
+            m_MultiController ? m_MultiController->GetNumTracks() : 0,
+            m_Camera ? m_Camera->GetFieldOfView() * 57.2957795f : 0.0f,
+            m_Camera ? m_Camera->GetAspectRatio() : 0.0f,
+            m_Camera ? m_Camera->GetNearPlane() : 0.0f,
+            m_Camera ? m_Camera->GetFarPlane() : 0.0f,
+            ModLoader_NoMainMenuCameraAnimations(),
+            ( IsFrontendCameraController( m_MultiController ) &&
+              ModLoader_NoMainMenuCameraAnimations() ) ? 1 : 0 );
 #endif
     }
 
