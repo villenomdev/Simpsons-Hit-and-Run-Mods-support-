@@ -241,9 +241,14 @@ static bool ExtractLSPAInternal( const char* archivePath, const char* targetDir,
             std::string fullRelPath = parentPath.empty() ? nodeName : ( parentPath + "/" + nodeName );
             std::string outDiskPath = std::string( baseDir ) + "/" + fullRelPath;
 
-            if( offset == 0 )
+            if( offset == 0 && val > 0 )
             {
-                // Directory
+                // Directory: offset 0 and child count in the low 16 bits
+                // of the size field. A zero node (offset 0, size 0, e.g.
+                // CustomFiles/djhcocky in Some Law Enforcement) is NOT a
+                // directory here: it still has a trailing block, so it
+                // must go through the file path to consume it, otherwise
+                // the walk desyncs and reads the trailing block as a name.
                 uint16_t numChildren = (uint16_t)(val & 0xffff);
                 EnsureDirectoryRecursive( outDiskPath );
                 for( uint16_t c = 0; c < numChildren; ++c )

@@ -41,20 +41,21 @@ static std::string s_CurrentRedirection;
 
 static int Lua_Output( lua_State* L )
 {
-    int nargs = lua_gettop( L );
-    for( int i = 1; i <= nargs; i++ )
+    // Lucas Launcher semantics: Output writes only its first argument,
+    // exact bytes, text or binary, with nothing appended. Extra return
+    // values must be ignored: the common handler pattern
+    //   Output(string.gsub(ReadFile(...), "A", "B"))
+    // passes (bytes, substitutionCount), and appending the count corrupts
+    // a generated binary file (e.g. a Scrooby .p3d gets a trailing "1").
+    if( lua_gettop( L ) >= 1 )
     {
         size_t len = 0;
-        const char* s = lua_tolstring( L, i, &len );
+        const char* s = lua_tolstring( L, 1, &len );
         if( s != NULL && len > 0 )
         {
             s_CurrentOutput.append( s, len );
         }
     }
-    // Lucas Launcher semantics: Output concatenates the exact bytes given,
-    // text or binary. Appending a newline after every call corrupts binary
-    // files generated chunk by chunk (e.g. a Scrooby .p3d), desyncing the
-    // chunk stream the game then parses.
     return 0;
 }
 
@@ -88,15 +89,28 @@ static int Lua_GetSetting( lua_State* L )
             lua_pushboolean( L, val ? 1 : 0 );
             return 1;
         }
-        else if( strcasecmp( setting.type.c_str(), "Number" ) == 0 )
-        {
-            double val = atof( setting.currentValue.c_str() );
-            lua_pushnumber( L, val );
-            return 1;
-        }
         else
         {
-            lua_pushstring( L, setting.currentValue.c_str() );
+            // MultipleChoice values are option indices and Number values
+            // are numeric; scripts compare them numerically
+            // (Settings.HudSpacing == 1), which is always false against a
+            // Lua string. Return a Lua number whenever the whole value
+            // parses as one, a string otherwise.
+            const char* text = setting.currentValue.c_str();
+            char* end = NULL;
+            double val = strtod( text, &end );
+            if( end != text && end != NULL && *end == '\0' )
+            {
+                MOD_LOGI( "[ModLoaderLua] GetSetting '%s' type=%s -> number %g",
+                          name, setting.type.c_str(), val );
+                lua_pushnumber( L, val );
+            }
+            else
+            {
+                MOD_LOGI( "[ModLoaderLua] GetSetting '%s' type=%s -> string '%s'",
+                          name, setting.type.c_str(), text );
+                lua_pushstring( L, text );
+            }
             return 1;
         }
     }
