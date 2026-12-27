@@ -737,6 +737,151 @@ static bool IsScriptOrTextFile( const char* filename )
              strcasecmp( dot, ".dat" ) == 0 );
 }
 
+
+// Round 27: AdditionalFiles merge for Pure3D (.p3d) files.
+//
+// Lucas Launcher semantics: an AdditionalFiles file is *added to* the
+// base game file of the same path, it does not replace it. Text
+// scripts are concatenated above; a .p3d must be merged at chunk
+// level: one P3D root whose top-level chunks are the base file's
+// chunks followed by the additional file's chunks (so a same-named
+// entity in the additional file is stored last). Serving the
+// additional file alone loses every base entity -- e.g. a custom
+// animation set in AdditionalFiles/art/chars/<char>_a.p3d then hides
+// all of that character's vanilla animations, and the matching .cho
+// fails on the first vanilla animation it references.
+static bool ReadWholeFile( const char* path, std::string& out )
+{
+    FILE* f = fopen( path, "rb" );
+    if( !f ) return false;
+    fseek( f, 0, SEEK_END );
+    long size = ftell( f );
+    fseek( f, 0, SEEK_SET );
+    if( size < 12 )
+    {
+        fclose( f );
+        return false;
+    }
+    out.resize( (size_t)size );
+    bool ok = fread( &out[0], 1, (size_t)size, f ) == (size_t)size;
+    fclose( f );
+    return ok;
+}
+
+static unsigned ReadU32LE( const std::string& data, size_t off )
+{
+    const unsigned char* b = (const unsigned char*)data.data() + off;
+    return (unsigned)b[0] | ((unsigned)b[1] << 8) |
+           ((unsigned)b[2] << 16) | ((unsigned)b[3] << 24);
+}
+
+// Validate a P3D root + top-level chunk walk; returns chunk count or -1.
+static int ValidateP3dTopLevel( const std::string& data, unsigned& totalSize )
+{
+    if( data.size() < 12 || memcmp( data.data(), "P3D\xff", 4 ) != 0 )
+        return -1;
+    if( ReadU32LE( data, 4 ) != 12 )
+        return -1;
+    totalSize = ReadU32LE( data, 8 );
+    if( totalSize < 12 || totalSize > data.size() )
+        return -1;
+    int count = 0;
+    size_t off = 12;
+    while( off < totalSize )
+    {
+        if( off + 12 > totalSize )
+            return -1;
+        unsigned dataSize = ReadU32LE( data, off + 4 );
+        unsigned chunkTotal = ReadU32LE( data, off + 8 );
+        if( dataSize < 12 || chunkTotal < dataSize || off + chunkTotal > totalSize )
+            return -1;
+        off += chunkTotal;
+        ++count;
+    }
+    return ( off == totalSize ) ? count : -1;
+}
+
+static void EnsureParentDirs( const char* filePath )
+{
+    std::string parentDir = filePath;
+    size_t lastSlash = parentDir.rfind( '/' );
+    if( lastSlash == std::string::npos )
+        return;
+    parentDir = parentDir.substr( 0, lastSlash );
+    char tmp[1024];
+    snprintf( tmp, sizeof(tmp), "%s", parentDir.c_str() );
+    for( char* p = tmp + 1; *p; p++ )
+    {
+        if( *p == '/' )
+        {
+            *p = '\0';
+            mkdir( tmp, 0777 );
+            *p = '/';
+        }
+    }
+    mkdir( tmp, 0777 );
+}
+
+// Merge base + additional .p3d into mergedPath (cached by mtime).
+// Returns true when mergedPath is ready to serve.
+static bool MergeP3dAdditionalFile( const char* cname,
+                                    const char* basePath,
+                                    const char* additionalFilePath,
+                                    const char* mergedPath )
+{
+    struct stat baseSt, addSt, mergedSt;
+    if( stat( basePath, &baseSt ) == 0 &&
+        stat( additionalFilePath, &addSt ) == 0 &&
+        stat( mergedPath, &mergedSt ) == 0 &&
+        mergedSt.st_mtime >= baseSt.st_mtime &&
+        mergedSt.st_mtime >= addSt.st_mtime &&
+        mergedSt.st_size > 12 )
+    {
+        return true;
+    }
+
+    std::string base, add;
+    unsigned baseTotal = 0, addTotal = 0;
+    int baseChunks = ReadWholeFile( basePath, base )
+        ? ValidateP3dTopLevel( base, baseTotal ) : -1;
+    int addChunks = ReadWholeFile( additionalFilePath, add )
+        ? ValidateP3dTopLevel( add, addTotal ) : -1;
+    if( baseChunks < 0 || addChunks < 0 )
+    {
+        LOGE( "[Mods] AdditionalFiles P3D merge skipped for '%s' "
+              "(baseChunks=%d addChunks=%d); serving additional file alone",
+              cname, baseChunks, addChunks );
+        return false;
+    }
+
+    unsigned mergedTotal = 12 + ( baseTotal - 12 ) + ( addTotal - 12 );
+    EnsureParentDirs( mergedPath );
+    FILE* fOut = fopen( mergedPath, "wb" );
+    if( !fOut )
+        return false;
+    unsigned char header[12] = { 'P', '3', 'D', 0xff,
+                                 12, 0, 0, 0,
+                                 (unsigned char)( mergedTotal & 0xff ),
+                                 (unsigned char)( ( mergedTotal >> 8 ) & 0xff ),
+                                 (unsigned char)( ( mergedTotal >> 16 ) & 0xff ),
+                                 (unsigned char)( ( mergedTotal >> 24 ) & 0xff ) };
+    bool ok = fwrite( header, 1, 12, fOut ) == 12 &&
+              fwrite( base.data() + 12, 1, baseTotal - 12, fOut ) == baseTotal - 12 &&
+              fwrite( add.data() + 12, 1, addTotal - 12, fOut ) == addTotal - 12;
+    fclose( fOut );
+    if( !ok )
+    {
+        LOGE( "[Mods] AdditionalFiles P3D merge write failed for '%s'", cname );
+        return false;
+    }
+    LOGI( "[Mods] Merged base P3D '%s' (%u bytes, %d chunks) with "
+          "AdditionalFiles '%s' (%u bytes, %d chunks) -> '%s' (%u bytes)",
+          cname, baseTotal, baseChunks,
+          additionalFilePath, addTotal, addChunks,
+          mergedPath, mergedTotal );
+    return true;
+}
+
 static bool MergeAndServeAdditionalFile( const char* effDir,
                                          const char* cname,
                                          const char* additionalFilePath,
@@ -792,7 +937,27 @@ static bool MergeAndServeAdditionalFile( const char* effDir,
         return true;
     }
 
-    // If not a text/script file (e.g. .p3d), do not merge bytes:
+    // Round 27: .p3d AdditionalFiles merge at chunk level (base
+    // chunks + additional chunks), never replace the base file.
+    {
+        const char* dot = strrchr( cname, '.' );
+        if( dot && strcasecmp( dot, ".p3d" ) == 0 )
+        {
+            char mergedP3dPath[1024];
+            snprintf( mergedP3dPath, sizeof(mergedP3dPath), "%s/_merged/%s", effDir, cname );
+            if( MergeP3dAdditionalFile( cname, basePath, additionalFilePath, mergedP3dPath ) )
+            {
+                strncpy( outPath, mergedP3dPath, outSize - 1 );
+                outPath[ outSize - 1 ] = '\0';
+                return true;
+            }
+            strncpy( outPath, additionalFilePath, outSize - 1 );
+            outPath[ outSize - 1 ] = '\0';
+            return true;
+        }
+    }
+
+    // Other binary files: do not merge bytes.
     if( !IsScriptOrTextFile( cname ) )
     {
         strncpy( outPath, additionalFilePath, outSize - 1 );
