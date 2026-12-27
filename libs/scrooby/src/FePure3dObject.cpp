@@ -338,12 +338,43 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
         // NoMainMenuCameraAnimations: mods that require this hack
         // author a static frontend scene; the vanilla FE camera
         // animation sweeps through the gag scene in close-up and
-        // ruins it. Hold the camera controller at its first frame.
-        // Other controllers (character previews etc.) still advance.
+        // ruins it. Hold the camera at its first frame, which is
+        // the authored wide establishing pose (the animation cuts
+        // back to exactly that pose several times).
+        //
+        // SetFrame() alone only records the frame; the pose is
+        // applied by Advance()/Update(). Rounds 23-24 called
+        // SetFrame(0) and returned, so the camera pose was never
+        // applied at all and the menu rendered black. Advance the
+        // scene normally (props/visibility tracks keep animating),
+        // then re-apply frame 0 on just the camera track.
         if( IsFrontendCameraController( m_MultiController ) &&
             ModLoader_NoMainMenuCameraAnimations() )
         {
-            m_MultiController->SetFrame( 0.0f );
+            m_MultiController->Advance( deltaTime );
+            static const tUID cameraTrackUID =
+                tEntity::MakeUID( "CAM_FE_Camera" );
+            bool heldCamera = false;
+            for( unsigned i = 0;
+                 i < m_MultiController->GetNumTracks(); ++i )
+            {
+                tFrameController* track =
+                    m_MultiController->GetTrack( i );
+                if( track != NULL &&
+                    track->GetUID() == cameraTrackUID )
+                {
+                    track->SetFrame( 0.0f );
+                    track->Advance( 0.0f );
+                    heldCamera = true;
+                }
+            }
+            if( !heldCamera )
+            {
+                // No identifiable camera track: hold the whole
+                // controller, but still apply the pose.
+                m_MultiController->SetFrame( 0.0f );
+                m_MultiController->Advance( 0.0f );
+            }
             return;
         }
         m_MultiController->Advance( deltaTime );
@@ -431,11 +462,20 @@ void FePure3dObject::Render()
         {
             m_MultiController->GetFrameRange( minFrame, maxFrame );
         }
+        rmt::Vector camPos( 0.0f, 0.0f, 0.0f );
+        rmt::Vector camLook( 0.0f, 0.0f, 0.0f );
+        if( m_Camera != NULL )
+        {
+            m_Camera->GetWorldPosition( &camPos );
+            m_Camera->GetWorldLookAtDirection( &camLook );
+        }
         RadSdlDrive_LogModMessage(
             "[Frontend] Pure3dObject '%s' camera='%s' cameraUID=%llx "
             "controller='%s' controllerUID=%llx frame=%.2f "
             "range=%.2f..%.2f tracks=%u fovDeg=%.2f aspect=%.4f "
-            "near=%.3f far=%.1f noMainMenuCameraAnimations=%d frozen=%d",
+            "near=%.3f far=%.1f noMainMenuCameraAnimations=%d frozen=%d "
+            "staticFrame=0 camPos=(%.3f,%.3f,%.3f) "
+            "camLook=(%.3f,%.3f,%.3f)",
             m_alias ? static_cast<const char*>(*m_alias) : "(null)",
             KnownFrontendEntityName( m_Camera, "FE_Camera" ),
             m_Camera ? (unsigned long long)m_Camera->GetUID() : 0ULL,
@@ -452,7 +492,9 @@ void FePure3dObject::Render()
             m_Camera ? m_Camera->GetFarPlane() : 0.0f,
             ModLoader_NoMainMenuCameraAnimations(),
             ( IsFrontendCameraController( m_MultiController ) &&
-              ModLoader_NoMainMenuCameraAnimations() ) ? 1 : 0 );
+              ModLoader_NoMainMenuCameraAnimations() ) ? 1 : 0,
+            camPos.x, camPos.y, camPos.z,
+            camLook.x, camLook.y, camLook.z );
 #endif
     }
 
