@@ -368,14 +368,33 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
         // scene normally (props/visibility tracks keep animating),
         // then re-apply frame 0 on just the camera track.
         //
-        // Every frontend Pure3dObject loads its own resource file,
-        // and each file carries its own FE_Camera instance plus a
-        // CAM_FE_Camera track in its controller. Holding only the
-        // camset object's FE_CameraController (round 25) left the
-        // gag/TV/homer/glow objects rendering through camera
-        // instances that kept sweeping the vanilla animation, so
-        // the menu still showed a huge close-up. Hold the camera
-        // track in every controller, whatever object owns it.
+        // There is only one CAM_FE_Camera track in the frontend:
+        // in camset.p3d's FE_CameraController (21 tracks). The
+        // gag/TV/racecar/homer/glow controllers have 1-2 pose or
+        // visibility tracks and no camera track (round 26 log
+        // frozen=0 for them is expected, not a missed hold), and
+        // FeResourceManager::GetCamera() resolves "FE_Camera" by
+        // inventory lookup, so every object renders through the
+        // one shared camera that this track animates.
+        //
+        // Round 26 still showed a huge close-up because the hold
+        // never reached frame 0: screen transitions run the
+        // FE_CameraController over a frame range (intro
+        // 721..770, options 530..560, ...), and
+        // StartTransitionAnimation's SetFrameRange() propagates
+        // that range to every track. tBlendFrameController::
+        // SetFrame() passes through tAnimation::MakeValidFrame(),
+        // which clamps a frame below the range to the range
+        // minimum, so SetFrame(0) during the intro actually
+        // applied frame 721 -- build 103's glowhomr first-render
+        // camPos (1.090,0.254,1.489) is exactly the frame-721
+        // pose. After the transition the controller is detached
+        // (CGuiScreen sets it to NULL), leaving the shared
+        // camera parked at that close-up pose. Widen the camera
+        // track's range back to the full animation before
+        // holding frame 0; the next transition's SetFrameRange()
+        // re-imposes its range on all tracks, so nothing else
+        // is affected.
         if( ModLoader_NoMainMenuCameraAnimations() )
         {
             m_MultiController->Advance( deltaTime );
@@ -390,9 +409,41 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
                 if( track != NULL &&
                     track->GetUID() == cameraTrackUID )
                 {
+                    track->SetFrameRange( 0.0f,
+                                          track->GetNumFrames() );
                     track->SetFrame( 0.0f );
                     track->Advance( 0.0f );
                     heldCamera = true;
+#if defined(RAD_ANDROID)
+                    // Prove the hold on device: a few lines only,
+                    // showing the frame actually applied and the
+                    // resulting shared-camera pose. Expected
+                    // heldFrame=0.00 and camPos near the authored
+                    // frame-0 pose, not a transition start pose.
+                    static int s_holdLogCount = 0;
+                    if( s_holdLogCount < 4 )
+                    {
+                        ++s_holdLogCount;
+                        rmt::Vector camPos( 0.0f, 0.0f, 0.0f );
+                        if( m_Camera != NULL )
+                        {
+                            m_Camera->GetWorldPosition( &camPos );
+                        }
+                        RadSdlDrive_LogModMessage(
+                            "[Frontend] NoMainMenuCameraAnimations "
+                            "hold alias='%s' controllerUID=%llx "
+                            "heldFrame=%.2f camPtr=%p "
+                            "camPos=(%.3f,%.3f,%.3f)",
+                            m_alias
+                                ? static_cast<const char*>( *m_alias )
+                                : "(null)",
+                            (unsigned long long)
+                                m_MultiController->GetUID(),
+                            track->GetFrame(),
+                            static_cast<void*>( m_Camera ),
+                            camPos.x, camPos.y, camPos.z );
+                    }
+#endif
                 }
             }
             if( !heldCamera &&
@@ -401,7 +452,20 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
                 // The camera controller itself has no identifiable
                 // camera track: hold the whole controller, but
                 // still apply the pose. Other objects without a
-                // camera track animate normally.
+                // camera track animate normally. Widen every
+                // track's range first, for the same clamping
+                // reason as above.
+                for( unsigned i = 0;
+                     i < m_MultiController->GetNumTracks(); ++i )
+                {
+                    tFrameController* track =
+                        m_MultiController->GetTrack( i );
+                    if( track != NULL )
+                    {
+                        track->SetFrameRange(
+                            0.0f, track->GetNumFrames() );
+                    }
+                }
                 m_MultiController->SetFrame( 0.0f );
                 m_MultiController->Advance( 0.0f );
             }
@@ -501,14 +565,15 @@ void FePure3dObject::Render()
         }
         RadSdlDrive_LogModMessage(
             "[Frontend] Pure3dObject '%s' camera='%s' cameraUID=%llx "
-            "controller='%s' controllerUID=%llx frame=%.2f "
+            "camPtr=%p controller='%s' controllerUID=%llx frame=%.2f "
             "range=%.2f..%.2f tracks=%u fovDeg=%.2f aspect=%.4f "
             "near=%.3f far=%.1f noMainMenuCameraAnimations=%d frozen=%d "
-            "staticFrame=0 camPos=(%.3f,%.3f,%.3f) "
+            "hasCamTrack=%d staticFrame=0 camPos=(%.3f,%.3f,%.3f) "
             "camLook=(%.3f,%.3f,%.3f)",
             m_alias ? static_cast<const char*>(*m_alias) : "(null)",
             KnownFrontendEntityName( m_Camera, "FE_Camera" ),
             m_Camera ? (unsigned long long)m_Camera->GetUID() : 0ULL,
+            static_cast<void*>( m_Camera ),
             KnownFrontendEntityName( m_MultiController,
                                      "FE_CameraController" ),
             m_MultiController
@@ -525,6 +590,7 @@ void FePure3dObject::Render()
               ( HasFrontendCameraTrack( m_MultiController ) ||
                 IsFrontendCameraController( m_MultiController ) ) )
                 ? 1 : 0,
+            HasFrontendCameraTrack( m_MultiController ) ? 1 : 0,
             camPos.x, camPos.y, camPos.z,
             camLook.x, camLook.y, camLook.z );
 #endif
