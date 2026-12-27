@@ -26,6 +26,7 @@
 #include <loading/choreofilehandler.h>
 #include <memory/srrmemory.h>
 #include <worldsim/character/charactermanager.h>
+#include <debug/gamelog.h>
 
 //******************************************************************************
 //
@@ -151,10 +152,24 @@ MEMTRACK_POP_GROUP("ChoreoFileHandler");
             p3d::inventory->PushSection( );
             p3d::inventory->SelectSection( GetSectionName() );
             HeapMgr()->PushHeap(GMA_LEVEL_ZONE);
+            // Round 27: bracket the synchronous parse so a hang or a
+            // skipped animation is visible in the gamelog (previously
+            // a choreo error spun forever inside the error handler).
+            GameLog_Recordf( "Choreo", "Parse START: '%s' (%u bytes, section '%s')",
+                             mpScriptFile->GetFilename(), length, GetSectionName() );
             bool rc = choreo::ReadFromScriptString(mScriptString, mpScriptFile->GetFilename(), p3d::inventory );
+            GameLog_Recordf( "Choreo", "Parse DONE: '%s' rc=%d",
+                             mpScriptFile->GetFilename(), rc ? 1 : 0 );
             HeapMgr()->PopHeap(GMA_LEVEL_ZONE);
             p3d::inventory->PopSection();
-            rAssertMsg( rc, "Choreo Script load error\n" );
+            if( !rc )
+            {
+                // Do not assert/hang: complete the load anyway so the
+                // queue drains; missing animations were already logged
+                // and skipped by the choreo error handler.
+                GameLog_Recordf( "Choreo", "Parse FAILED (continuing): '%s'",
+                                 mpScriptFile->GetFilename() );
+            }
 
             delete[] mScriptString;
             mScriptString = 0;
