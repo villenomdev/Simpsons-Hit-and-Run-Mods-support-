@@ -410,11 +410,35 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
         // every track of the FE_CameraController there. Other
         // frontend objects (gag/TV/racecar/homer/glow) keep
         // animating normally behind/in front of the backdrop.
+        //
+        // Round 28 held the tracks but never advanced the
+        // multicontroller itself, which froze the frontend
+        // state machine: CGuiScreenIntroTransition starts the
+        // 721..770 transition with the foreground layers (logo
+        // and menu text) at alpha 0, fades them in over the
+        // last 20 frames, and only completes -- detaching the
+        // controller, decrementing the pending-transition
+        // count and going to the main menu -- when
+        // controller->GetFrame() >= controller->GetNumFrames().
+        // GetFrame() is the multicontroller's own clock, so
+        // with no Advance() it stayed at 0 of 49 forever:
+        // build 105 showed only the backdrop, no logo/options,
+        // and input never reached a running menu. The same
+        // completion check gates every screen transition
+        // (options, load game, new game, ...).
+        //
+        // So advance the multicontroller normally -- its clock
+        // drives transition timing, fade-in and completion --
+        // and only then override every track back to the
+        // static frame-0 pose for rendering. When the
+        // transition completes the screen detaches the
+        // controller, leaving the tracks parked at frame 0.
         if( ModLoader_NoMainMenuCameraAnimations() )
         {
             if( IsFrontendCameraController( m_MultiController ) ||
                 HasFrontendCameraTrack( m_MultiController ) )
             {
+                m_MultiController->Advance( deltaTime );
                 unsigned tracksHeld = 0;
                 for( unsigned i = 0;
                      i < m_MultiController->GetNumTracks(); ++i )
@@ -444,6 +468,7 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
                         "[Frontend] NoMainMenuCameraAnimations "
                         "hold alias='%s' controllerUID=%llx "
                         "heldFrame=0.00 tracksHeld=%u/%u "
+                        "transitionFrame=%.2f/%.2f "
                         "camPtr=%p camPos=(%.3f,%.3f,%.3f)",
                         m_alias
                             ? static_cast<const char*>( *m_alias )
@@ -452,6 +477,8 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
                             m_MultiController->GetUID(),
                         tracksHeld,
                         m_MultiController->GetNumTracks(),
+                        m_MultiController->GetFrame(),
+                        m_MultiController->GetNumFrames(),
                         static_cast<void*>( m_Camera ),
                         camPos.x, camPos.y, camPos.z );
                 }
