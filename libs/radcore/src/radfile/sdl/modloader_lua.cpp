@@ -101,9 +101,25 @@ static int Lua_GetSetting( lua_State* L )
             double val = strtod( text, &end );
             if( end != text && end != NULL && *end == '\0' )
             {
-                MOD_LOGI( "[ModLoaderLua] GetSetting '%s' type=%s -> number %g",
-                          name, setting.type.c_str(), val );
-                lua_pushnumber( L, val );
+                // Integral values must be Lua integers, not floats:
+                // scripts concatenate them into generated files
+                // ("PAUSE_DIFF_M" .. Settings.Difficulty), and a float
+                // 2.0 stringifies as "2.0", growing a binary .p3d by
+                // two bytes and invalidating it. The launcher's Lua
+                // has no integer/float distinction; integer is the
+                // faithful equivalent for whole-number settings.
+                if( val == (double)(long long)val )
+                {
+                    MOD_LOGI( "[ModLoaderLua] GetSetting '%s' type=%s -> integer %lld",
+                              name, setting.type.c_str(), (long long)val );
+                    lua_pushinteger( L, (lua_Integer)val );
+                }
+                else
+                {
+                    MOD_LOGI( "[ModLoaderLua] GetSetting '%s' type=%s -> number %g",
+                              name, setting.type.c_str(), val );
+                    lua_pushnumber( L, val );
+                }
             }
             else
             {
@@ -218,7 +234,8 @@ static int Lua_Pause( lua_State* L )
 
 static int Lua_IsHackLoaded( lua_State* L )
 {
-    lua_pushboolean( L, 1 );
+    const char* name = luaL_optstring( L, 1, "" );
+    lua_pushboolean( L, ModLoaderLua::GetInstance().IsHackRequired( name ) ? 1 : 0 );
     return 1;
 }
 
@@ -506,6 +523,7 @@ void ModLoaderLua::Reset()
     m_modTitle.clear();
     m_modVersion.clear();
     m_settings.clear();
+    m_requiredHacks.clear();
 }
 
 bool ModLoaderLua::GetSetting( const std::string& name, ModSetting& outSetting ) const
@@ -594,6 +612,13 @@ void ModLoaderLua::ParseMetaIni( const std::string& metaPath )
                 size_t vl = v.find_last_not_of( " \t\r\n" );
                 if( vf != std::string::npos ) v = v.substr( vf, vl - vf + 1 );
                 currentSectionKeys[k] = v;
+                // RequiredHack repeats, so the section map above would
+                // keep only the last one; collect every occurrence.
+                if( strcasecmp( k.c_str(), "RequiredHack" ) == 0 )
+                {
+                    m_requiredHacks.push_back( v );
+                    MOD_LOGI( "[ModLoaderLua] RequiredHack '%s'", v.c_str() );
+                }
             }
         }
     }
@@ -1030,9 +1055,12 @@ bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& ou
                 if( HasP3DExtension( normReq ) &&
                     !ValidateGeneratedP3D( s_CurrentOutput ) )
                 {
-                    MOD_LOGE("[ModLoaderLua] Generated '%s' is not a valid P3D (%zu bytes); "
+                    unsigned int rootLength = s_CurrentOutput.size() >= 12
+                        ? ReadU32LE( s_CurrentOutput, 8 ) : 0;
+                    MOD_LOGE("[ModLoaderLua] Generated '%s' is not a valid P3D "
+                             "(%zu bytes, root chunkLength %u); "
                              "falling back to the original file",
-                             normReq.c_str(), s_CurrentOutput.size());
+                             normReq.c_str(), s_CurrentOutput.size(), rootLength);
                     continue;
                 }
 
@@ -1076,8 +1104,37 @@ bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& ou
                 }
                 MOD_LOGE("[ModLoaderLua] Could not open generated cache file '%s'", cacheFile.c_str());
             }
+            else
+            {
+                // Side-effect-only handler (e.g. camset.lua sets Arena
+                // globals and produces no file): it has run above;
+                // fall through to the CustomFiles/original file.
+                MOD_LOGI("[ModLoaderLua] Handler for '%s' produced no output; "
+                         "using original file", normReq.c_str());
+            }
         }
     }
 
     return false;
+}
+
+bool ModLoaderLua::IsHackRequired( const std::string& name ) const
+{
+    for( size_t i = 0; i < m_requiredHacks.size(); i++ )
+    {
+        if( strcasecmp( m_requiredHacks[i].c_str(), name.c_str() ) == 0 )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Bridge for Scrooby (libs/scrooby), which cannot include this header:
+// true when the active mod requires the NoMainMenuCameraAnimations
+// hack, i.e. the frontend camera animation must not advance.
+extern "C" int ModLoader_NoMainMenuCameraAnimations( void )
+{
+    return ModLoaderLua::GetInstance().IsHackRequired(
+               "NoMainMenuCameraAnimations" ) ? 1 : 0;
 }

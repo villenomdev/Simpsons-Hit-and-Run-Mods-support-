@@ -41,6 +41,7 @@ public:
     const std::string& GetModVersion() const { return m_modVersion; }
 
     bool GetSetting( const std::string& name, ModSetting& outSetting ) const;
+    bool IsHackRequired( const std::string& name ) const;
     bool EnsureDirectoryExists( const std::string& path );
 
 private:
@@ -63,6 +64,7 @@ private:
     std::string m_modTitle;
     std::string m_modVersion;
     std::map<std::string, ModSetting> m_settings;
+    std::vector<std::string> m_requiredHacks;
 
     std::vector<ModPathHandlerRule> m_rules;
 };
