@@ -412,6 +412,8 @@ void Mission::Initialize( GameMemoryAllocator heap)
 //=============================================================================
 void Mission::Finalize()
 {
+    GameLog_Recordf( "Mission", "[Mission] finalize mission='%s' stage=%d/%u", mcName, mCurrentStage, mNumMissionStages );
+    GameLog::LogDiagnosticSummary( "mission finalize" );
     SetToStage( -1 );
 
     // The mission script is re-parsed after Finalize() on every
@@ -671,6 +673,34 @@ void Mission::Finalize()
     }
 }
 
+
+namespace
+{
+    const char* ObjectiveTypeName( int type )
+    {
+        switch( type )
+        {
+        case MissionObjective::OBJ_GOTO: return "goto";
+        case MissionObjective::OBJ_DELIVERY: return "delivery";
+        case MissionObjective::OBJ_FOLLOW: return "follow";
+        case MissionObjective::OBJ_DESTROY: return "destroy";
+        case MissionObjective::OBJ_RACE: return "race";
+        case MissionObjective::OBJ_LOSETAIL: return "losetail";
+        case MissionObjective::OBJ_TALKTO: return "talkto";
+        case MissionObjective::OBJ_DIALOGUE: return "dialogue";
+        case MissionObjective::OBJ_GETIN: return "getin";
+        case MissionObjective::OBJ_DUMP: return "dump";
+        case MissionObjective::OBJ_FMV: return "fmv";
+        case MissionObjective::OBJ_INTERIOR: return "interior";
+        case MissionObjective::OBJ_COIN: return "coin";
+        case MissionObjective::OBJ_GO_OUTSIDE: return "gooutside";
+        case MissionObjective::OBJ_INSIDE_TRIGGER: return "insidetrigger";
+        case MissionObjective::OBJ_OUTSIDE_TRIGGER: return "outsidetrigger";
+        default: return "other";
+        }
+    }
+}
+
 //=============================================================================
 // Mission::SetToStage
 //=============================================================================
@@ -782,6 +812,14 @@ void Mission::SetToStage( int index, bool resetting )
             }
         }
         stage->Initialize();
+
+        {
+            MissionObjective* objective = stage->GetObjective();
+            GameLog_Recordf( "Mission", "[Mission] stage mission='%s' stage=%d/%u objective=%s timer=%dms resetting=%d",
+                             mcName, index, mNumMissionStages,
+                             objective ? ObjectiveTypeName( (int)objective->GetObjectiveType() ) : "none",
+                             mMissionTimer, resetting ? 1 : 0 );
+        }
 
         // Is this the start of the mission?
         //
@@ -1002,6 +1040,7 @@ BEGIN_PROFILE( "Mission Update" );
                 }
 
                 //TODO: Send off the bonus mission info too.
+                GameLog_Recordf( "Mission", "[Mission] complete mission='%s' stage=%d/%u", mcName, mCurrentStage, mNumMissionStages );
                 GetEventManager()->TriggerEvent( EVENT_MISSION_SUCCESS );
 
                 if( stage->GetObjective()->GetObjectiveType() == MissionObjective::OBJ_LOSETAIL )
@@ -1168,6 +1207,7 @@ BEGIN_PROFILE( "Mission Update" );
                     break;
                 }
             }
+            GameLog_Recordf( "Mission", "[Mission] failed mission='%s' stage=%d/%u", mcName, mCurrentStage, mNumMissionStages );
             GetEventManager()->TriggerEvent( EVENT_MISSION_FAILURE, reinterpret_cast<void*>( failedCondition ) );
 
             mbComplete = true;
