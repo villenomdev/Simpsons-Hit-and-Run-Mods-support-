@@ -27,11 +27,19 @@
 #include "FeResourceEntry.h"
 #include "FeScreen.h"
 #include <radmath/radmath.hpp>
+#include <cstring>
 #include "ResourceManager/FeResourceManager.h"
 
 // TC [HACK]: Override camera settings.
 //
 //#define OVERRIDE_CAMERA_SETTINGS
+
+// Implemented in libs/radcore modloader_lua.cpp: true when the active
+// mod requires the NoMainMenuCameraAnimations hack.
+extern "C" int ModLoader_NoMainMenuCameraAnimations( void );
+#if defined(RAD_ANDROID)
+extern "C" void RadSdlDrive_LogModMessage( const char* fmt, ... );
+#endif
 
 namespace Scrooby
 {
@@ -301,6 +309,19 @@ void FePure3dObject::AdvanceAnimation( float deltaTime )
 {
     if( m_MultiController != NULL )
     {
+        // NoMainMenuCameraAnimations: mods that require this hack
+        // author a static frontend scene; the vanilla FE camera
+        // animation sweeps through the gag scene in close-up and
+        // ruins it. Hold the camera controller at its first frame.
+        // Other controllers (character previews etc.) still advance.
+        const char* controllerName = m_MultiController->GetName();
+        if( controllerName != NULL &&
+            strcmp( controllerName, "FE_CameraController" ) == 0 &&
+            ModLoader_NoMainMenuCameraAnimations() )
+        {
+            m_MultiController->SetFrame( 0.0f );
+            return;
+        }
         m_MultiController->Advance( deltaTime );
     }
 }
@@ -379,6 +400,17 @@ void FePure3dObject::Render()
                 SetMultiController( multiController );
             }
         }
+#if defined(RAD_ANDROID)
+        RadSdlDrive_LogModMessage(
+            "[Frontend] Pure3dObject '%s' camera='%s' controller='%s' "
+            "frame=%.2f noMainMenuCameraAnimations=%d",
+            m_alias ? static_cast<const char*>(*m_alias) : "(null)",
+            ( m_Camera && m_Camera->GetName() ) ? m_Camera->GetName() : "(null)",
+            ( m_MultiController && m_MultiController->GetName() )
+                ? m_MultiController->GetName() : "(null)",
+            m_MultiController ? m_MultiController->GetFrame() : -1.0f,
+            ModLoader_NoMainMenuCameraAnimations() );
+#endif
     }
 
     if( m_RuntimeDrawable == NULL )
