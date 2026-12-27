@@ -20,8 +20,11 @@ extern "C" {
 
 #if defined(RAD_ANDROID)
 #include <android/log.h>
-#define MOD_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "SimpsonsModsLua", __VA_ARGS__)
-#define MOD_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "SimpsonsModsLua", __VA_ARGS__)
+// Implemented in sdldrive.cpp: forwards to the gamelog hook as well as
+// logcat, so Lua handler errors are visible in gamelog.txt.
+extern "C" void RadSdlDrive_LogModMessage( const char* fmt, ... );
+#define MOD_LOGI(...) RadSdlDrive_LogModMessage(__VA_ARGS__)
+#define MOD_LOGE(...) RadSdlDrive_LogModMessage(__VA_ARGS__)
 #else
 #define MOD_LOGI(...) printf(__VA_ARGS__)
 #define MOD_LOGE(...) fprintf(stderr, __VA_ARGS__)
@@ -48,10 +51,10 @@ static int Lua_Output( lua_State* L )
             s_CurrentOutput.append( s, len );
         }
     }
-    if( !s_CurrentOutput.empty() && s_CurrentOutput.back() != '\n' )
-    {
-        s_CurrentOutput.push_back( '\n' );
-    }
+    // Lucas Launcher semantics: Output concatenates the exact bytes given,
+    // text or binary. Appending a newline after every call corrupts binary
+    // files generated chunk by chunk (e.g. a Scrooby .p3d), desyncing the
+    // chunk stream the game then parses.
     return 0;
 }
 
@@ -222,6 +225,13 @@ static int Lua_GetEnabledMods( lua_State* L )
         lua_pcall( L, 1, 0, 0 );
     }
     return 0;
+}
+
+static int Lua_IsLegacyOutput( lua_State* L )
+{
+    // Output is exact-byte concatenation (see Lua_Output), never legacy.
+    lua_pushboolean( L, 0 );
+    return 1;
 }
 
 static int Lua_Redirect( lua_State* L )
@@ -671,6 +681,7 @@ bool ModLoaderLua::InitLuaState()
     lua_register( L, "IsModEnabled", Lua_IsModEnabled );
     lua_register( L, "GetEnabledMods", Lua_GetEnabledMods );
     lua_register( L, "Redirect", Lua_Redirect );
+    lua_register( L, "IsLegacyOutput", Lua_IsLegacyOutput );
     lua_register( L, "Confirm", Lua_Confirm );
     lua_register( L, "Alert", Lua_Alert );
     lua_register( L, "ReadFile", Lua_ReadFile );
@@ -851,6 +862,78 @@ bool ModLoaderLua::MatchPattern( const char* pattern, const char* path )
     return ( fnmatch( pattern, path, FNM_CASEFOLD ) == 0 );
 }
 
+
+namespace
+{
+    unsigned int ReadU32LE( const std::string& data, size_t offset )
+    {
+        const unsigned char* b = (const unsigned char*)data.data() + offset;
+        return (unsigned int)b[0] | ((unsigned int)b[1] << 8) |
+               ((unsigned int)b[2] << 16) | ((unsigned int)b[3] << 24);
+    }
+
+    // A Pure3D chunk is id/dataLength/chunkLength (12-byte header); child
+    // chunks tile [start+dataLength, start+chunkLength) exactly.
+    bool ValidateP3DChunk( const std::string& data, size_t start, size_t parentEnd, int depth )
+    {
+        if( depth > 32 || start + 12 > parentEnd || parentEnd > data.size() )
+        {
+            return false;
+        }
+        unsigned int dataLength = ReadU32LE( data, start + 4 );
+        unsigned int chunkLength = ReadU32LE( data, start + 8 );
+        if( dataLength < 12 || chunkLength < dataLength ||
+            start + chunkLength > parentEnd )
+        {
+            return false;
+        }
+        size_t child = start + dataLength;
+        size_t end = start + chunkLength;
+        while( child < end )
+        {
+            if( child + 12 > end ||
+                !ValidateP3DChunk( data, child, end, depth + 1 ) )
+            {
+                return false;
+            }
+            child += ReadU32LE( data, child + 8 );
+        }
+        return child == end;
+    }
+
+    // Only plain little-endian P3D is validated; compressed/big-endian
+    // variants pass through untouched. Returns false only on structural
+    // impossibility, so a corrupt generated file falls back to the
+    // original game file instead of crashing the chunk loader.
+    bool ValidateGeneratedP3D( const std::string& data )
+    {
+        if( data.size() < 12 )
+        {
+            return false;
+        }
+        unsigned int rootId = ReadU32LE( data, 0 );
+        if( rootId != 0xFF443350u ) // Pure3D::DATA_FILE
+        {
+            return rootId == 0x5A443350u || rootId == 0x503344FFu ||
+                   rootId == 0x5033445Au;
+        }
+        if( ReadU32LE( data, 8 ) != data.size() )
+        {
+            return false;
+        }
+        return ValidateP3DChunk( data, 0, data.size(), 0 );
+    }
+
+    bool HasP3DExtension( const std::string& path )
+    {
+        if( path.size() < 4 )
+        {
+            return false;
+        }
+        return strcasecmp( path.c_str() + path.size() - 4, ".p3d" ) == 0;
+    }
+}
+
 bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& outResolvedPath )
 {
     if( !m_initialized || cleanFileName == NULL || cleanFileName[0] == '\0' )
@@ -930,7 +1013,31 @@ bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& ou
             // Check if handler called Output(...)
             if( !s_CurrentOutput.empty() )
             {
-                std::string cacheFile = m_cacheDir + "/" + normReq;
+                if( HasP3DExtension( normReq ) &&
+                    !ValidateGeneratedP3D( s_CurrentOutput ) )
+                {
+                    MOD_LOGE("[ModLoaderLua] Generated '%s' is not a valid P3D (%zu bytes); "
+                             "falling back to the original file",
+                             normReq.c_str(), s_CurrentOutput.size());
+                    continue;
+                }
+
+                // Per-mod generated cache: the shared .mod_cache root let
+                // one mod's generated file shadow another mod's request
+                // for the same virtual path.
+                std::string modSegment = m_activeModName;
+                for( size_t i = 0; i < modSegment.size(); i++ )
+                {
+                    if( modSegment[i] == '/' || modSegment[i] == '\\' )
+                    {
+                        modSegment[i] = '_';
+                    }
+                }
+                if( modSegment.empty() )
+                {
+                    modSegment = "unknown-mod";
+                }
+                std::string cacheFile = m_cacheDir + "/.generated/" + modSegment + "/" + normReq;
                 size_t slash = cacheFile.find_last_of( "/\\" );
                 if( slash != std::string::npos )
                 {
@@ -940,13 +1047,20 @@ bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& ou
                 FILE* cf = fopen( cacheFile.c_str(), "wb" );
                 if( cf != NULL )
                 {
-                    fwrite( s_CurrentOutput.data(), 1, s_CurrentOutput.size(), cf );
-                    fclose( cf );
+                    size_t written = fwrite( s_CurrentOutput.data(), 1, s_CurrentOutput.size(), cf );
+                    int closeResult = fclose( cf );
+                    if( written != s_CurrentOutput.size() || closeResult != 0 )
+                    {
+                        MOD_LOGE("[ModLoaderLua] Failed writing generated '%s' (%zu of %zu bytes)",
+                                 cacheFile.c_str(), written, s_CurrentOutput.size());
+                        continue;
+                    }
                     MOD_LOGI("[ModLoaderLua] Generated cached virtual file: '%s' (%zu bytes)",
                              cacheFile.c_str(), s_CurrentOutput.size());
                     outResolvedPath = cacheFile;
                     return true;
                 }
+                MOD_LOGE("[ModLoaderLua] Could not open generated cache file '%s'", cacheFile.c_str());
             }
         }
     }

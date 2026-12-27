@@ -91,6 +91,22 @@
             s_pRadSdlDriveLogHook( "Mods", buffer );
         }
     }
+    // Bridge for modloader_lua.cpp so Lua handler errors reach gamelog.txt,
+    // not only logcat.
+    extern "C" void RadSdlDrive_LogModMessage( const char* fmt, ... )
+    {
+        char buffer[ 1024 ];
+        va_list args;
+        va_start( args, fmt );
+        vsnprintf( buffer, sizeof( buffer ), fmt, args );
+        va_end( args );
+
+        __android_log_print( ANDROID_LOG_INFO, "SimpsonsModsLua", "%s", buffer );
+        if( s_pRadSdlDriveLogHook != NULL )
+        {
+            s_pRadSdlDriveLogHook( "Mods", buffer );
+        }
+    }
     #define LOGI(...) SdlDriveLog(__VA_ARGS__)
     #define LOGE(...) SdlDriveLog(__VA_ARGS__)
 #else
