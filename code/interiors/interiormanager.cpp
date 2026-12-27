@@ -14,6 +14,8 @@
 //========================================
 // System
 #include <stdlib.h> // for rand()
+#include <stdio.h>
+#include <string.h>
 // Ftech
 #include <raddebug.hpp>
 #include <choreo/utility.hpp>
@@ -89,10 +91,171 @@ struct InteriorCentre
 {
     tName name;
     rmt::Vector centre;
-    int level;
+    int level;          // vanilla modulo class (0,1,2)
+    float radius;
+    unsigned levelMask; // exact levels from CustomInteriorSupport.ini, 0 = use level
 };
 
-static InteriorCentre s_InteriorCentres[8];
+static const int MAX_INTERIOR_CENTRES = 32;
+static InteriorCentre s_InteriorCentres[MAX_INTERIOR_CENTRES];
+static int s_InteriorCentreCount = 0;
+static char s_CustomInteriorPath[1024] = "";
+
+extern bool radSdlDriveFindModFile( const char* rawFileName, char* outPath, size_t outSize );
+
+static void ResetInteriorCentres()
+{
+    struct DefaultCentre { const char* name; float x, y, z; int level; };
+    static const DefaultCentre defaults[] = {
+        { "SpringfieldElementary", 500, -20, -350, 0 },
+        { "KwikEMart",             500, -20, -300, 0 },
+        { "SimpsonsHouse",         500, -20, -400, 0 },
+        { "dmv",                     0, -20, -200, 1 },
+        { "moe1",                   50, -20, -200, 1 },
+        { "Android",                 0, -20, -350, 2 },
+        { "Observatory",           150, -20, -350, 2 },
+        { "bartroom",              500, -20, -450, 0 },
+    };
+    s_InteriorCentreCount = 8;
+    for( int i = 0; i < s_InteriorCentreCount; ++i )
+    {
+        s_InteriorCentres[i].name.SetText( defaults[i].name );
+        s_InteriorCentres[i].centre.Set( defaults[i].x, defaults[i].y, defaults[i].z );
+        s_InteriorCentres[i].level = defaults[i].level;
+        s_InteriorCentres[i].radius = 24.0f;
+        s_InteriorCentres[i].levelMask = 0;
+    }
+}
+
+// Lucas' Mod Launcher CustomInteriorSupport: [Interior] blocks with
+// Name/ShapeType/X/Y/Z/Radius and one Level= line per level the
+// interior exists on.  Without these centres ClassifyPoint() cannot
+// recognise a custom interior (e.g. LegitimateBusinessClub), so a
+// mission reset inside it classified the player as exterior, cleared
+// the interior state, and the INTERIOR_EXIT locator at the door was
+// ignored -- no exit prompt, trapped inside.
+static void LoadCustomInteriorCentres()
+{
+    char iniPath[1024];
+    if( !radSdlDriveFindModFile( "CustomInteriorSupport.ini", iniPath, sizeof( iniPath ) ) )
+    {
+        if( s_CustomInteriorPath[0] != '\0' )
+        {
+            s_CustomInteriorPath[0] = '\0';
+            ResetInteriorCentres();
+        }
+        return;
+    }
+    if( strcmp( s_CustomInteriorPath, iniPath ) == 0 )
+    {
+        return;
+    }
+    FILE* fp = fopen( iniPath, "r" );
+    if( fp == NULL )
+    {
+        return;
+    }
+    ResetInteriorCentres();
+
+    char name[128] = "";
+    float x = 0, y = 0, z = 0, radius = 24.0f;
+    unsigned levelMask = 0;
+    bool inInterior = false, haveName = false;
+
+    // flush lambda via macro-free loop: handled at each new section/EOF
+    char line[512];
+    for( int pass = 0; pass < 2; ++pass )
+    {
+        // pass 0 reads lines; pass 1 flushes the last block at EOF
+        while( pass == 0 && fgets( line, sizeof( line ), fp ) != NULL )
+        {
+            char* p = line;
+            while( *p == ' ' || *p == '\t' ) ++p;
+            if( *p == ';' || *p == '#' || *p == '\0' ) continue;
+            if( *p == '[' )
+            {
+                if( inInterior && haveName ) goto flush_block;
+                inInterior = ( strstr( p, "[Interior]" ) != NULL );
+                name[0] = '\0'; x = y = z = 0; radius = 24.0f; levelMask = 0; haveName = false;
+                continue;
+            }
+            if( !inInterior ) continue;
+            {
+                char* eq = strchr( p, '=' );
+                if( eq == NULL ) continue;
+                *eq = '\0';
+                char* value = eq + 1;
+                while( *value == ' ' || *value == '\t' ) ++value;
+                char* end = value + strlen( value );
+                while( end > value && ( end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t' ) ) *--end = '\0';
+                if( strcmp( p, "Name" ) == 0 ) { strncpy( name, value, sizeof( name ) - 1 ); name[sizeof(name)-1] = '\0'; haveName = name[0] != '\0'; }
+                else if( strcmp( p, "X" ) == 0 ) x = (float)atof( value );
+                else if( strcmp( p, "Y" ) == 0 ) y = (float)atof( value );
+                else if( strcmp( p, "Z" ) == 0 ) z = (float)atof( value );
+                else if( strcmp( p, "Radius" ) == 0 ) radius = (float)atof( value );
+                else if( strcmp( p, "Level" ) == 0 )
+                {
+                    int lvl = atoi( value );
+                    if( lvl >= 1 && lvl <= 7 ) levelMask |= ( 1u << ( lvl - 1 ) );
+                }
+            }
+            continue;
+        flush_block:
+            {
+                int idx = -1;
+                for( int i = 0; i < s_InteriorCentreCount; ++i )
+                {
+                    if( s_InteriorCentres[i].name.GetUID() == tEntity::MakeUID( name ) ) { idx = i; break; }
+                }
+                if( idx < 0 && s_InteriorCentreCount < MAX_INTERIOR_CENTRES )
+                {
+                    idx = s_InteriorCentreCount++;
+                }
+                if( idx >= 0 )
+                {
+                    s_InteriorCentres[idx].name.SetText( name );
+                    s_InteriorCentres[idx].centre.Set( x, y, z );
+                    s_InteriorCentres[idx].radius = radius > 0 ? radius : 24.0f;
+                    s_InteriorCentres[idx].levelMask = levelMask;
+                    GameLog_Recordf( "Interior",
+                        "CustomInteriorSupport centre '%s' (%.1f, %.1f, %.1f) radius %.1f levels mask 0x%x",
+                        name, x, y, z, s_InteriorCentres[idx].radius, levelMask );
+                }
+                inInterior = ( strstr( p, "[Interior]" ) != NULL );
+                name[0] = '\0'; x = y = z = 0; radius = 24.0f; levelMask = 0; haveName = false;
+            }
+        }
+        if( pass == 0 && inInterior && haveName )
+        {
+            // reuse flush by simulating a section line
+            strcpy( line, "[Interior]" );
+            // fall through: set p via goto is not possible here, so
+            // duplicate the flush for the final block below
+            int idx = -1;
+            for( int i = 0; i < s_InteriorCentreCount; ++i )
+            {
+                if( s_InteriorCentres[i].name.GetUID() == tEntity::MakeUID( name ) ) { idx = i; break; }
+            }
+            if( idx < 0 && s_InteriorCentreCount < MAX_INTERIOR_CENTRES )
+            {
+                idx = s_InteriorCentreCount++;
+            }
+            if( idx >= 0 )
+            {
+                s_InteriorCentres[idx].name.SetText( name );
+                s_InteriorCentres[idx].centre.Set( x, y, z );
+                s_InteriorCentres[idx].radius = radius > 0 ? radius : 24.0f;
+                s_InteriorCentres[idx].levelMask = levelMask;
+                GameLog_Recordf( "Interior",
+                    "CustomInteriorSupport centre '%s' (%.1f, %.1f, %.1f) radius %.1f levels mask 0x%x",
+                    name, x, y, z, s_InteriorCentres[idx].radius, levelMask );
+            }
+        }
+    }
+    fclose( fp );
+    strncpy( s_CustomInteriorPath, iniPath, sizeof( s_CustomInteriorPath ) - 1 );
+    s_CustomInteriorPath[sizeof(s_CustomInteriorPath)-1] = '\0';
+}
 
 // another hack
 static const int NUM_OPAQUES = 1;
@@ -1069,37 +1232,7 @@ public:
 //==============================================================================
 InteriorManager* InteriorManager::CreateInstance()
 {
-    s_InteriorCentres[0].name.SetText("SpringfieldElementary");
-    s_InteriorCentres[0].centre.Set(500, -20, -350);
-    s_InteriorCentres[0].level = RenderEnums::L1;
-
-    s_InteriorCentres[1].name.SetText("KwikEMart");
-    s_InteriorCentres[1].centre.Set(500, -20, -300);
-    s_InteriorCentres[1].level = RenderEnums::L1;
-
-    s_InteriorCentres[2].name.SetText("SimpsonsHouse");
-    s_InteriorCentres[2].centre.Set(500, -20, -400);
-    s_InteriorCentres[2].level = RenderEnums::L1;
-
-    s_InteriorCentres[3].name.SetText("dmv");
-    s_InteriorCentres[3].centre.Set(0, -20, -200);
-    s_InteriorCentres[3].level = RenderEnums::L2;
-
-    s_InteriorCentres[4].name.SetText("moe1");
-    s_InteriorCentres[4].centre.Set(50, -20, -200);
-    s_InteriorCentres[4].level = RenderEnums::L2;
-
-    s_InteriorCentres[5].name.SetText("Android");
-    s_InteriorCentres[5].centre.Set(0, -20, -350);
-    s_InteriorCentres[5].level = RenderEnums::L3;
-
-    s_InteriorCentres[6].name.SetText("Observatory");
-    s_InteriorCentres[6].centre.Set(150, -20, -350);
-    s_InteriorCentres[6].level = RenderEnums::L3;
-
-    s_InteriorCentres[7].name.SetText("bartroom");
-    s_InteriorCentres[7].centre.Set(500, -20, -450);
-    s_InteriorCentres[7].level = RenderEnums::L1;
+    ResetInteriorCentres();
 
     MEMTRACK_PUSH_GROUP( "InteriorManager" );
         
@@ -1117,12 +1250,18 @@ const tName& InteriorManager::ClassifyPoint(const rmt::Vector& point)
 {
     static tName none((tUID)0);
 
-    for(int i = 0; i < 8; i++)
+    LoadCustomInteriorCentres();
+
+    int level = (int)GetGameplayManager()->GetCurrentLevelIndex();
+    for(int i = 0; i < s_InteriorCentreCount; i++)
     {
-        if((GetGameplayManager()->GetCurrentLevelIndex() % 3)  == s_InteriorCentres[i].level)
+        bool levelOk = s_InteriorCentres[i].levelMask != 0
+            ? ( ( s_InteriorCentres[i].levelMask & ( 1u << level ) ) != 0 )
+            : ( ( level % 3 ) == s_InteriorCentres[i].level );
+        if(levelOk)
         {
             rmt::Vector dist = point - s_InteriorCentres[i].centre;
-            if(dist.Magnitude() < 24.0f)
+            if(dist.Magnitude() < s_InteriorCentres[i].radius)
             {
                 return s_InteriorCentres[i].name;
             }
@@ -1614,7 +1753,10 @@ void InteriorManager::HandleEvent( EventEnum id, void* pEventData )
 
         case EVENT_LOCATOR + LocatorEvent::INTERIOR_EXIT:
         {
-            if((mState == INSIDE) || (mState == ENTER))
+            // Also accept when an interior is loaded/in even if a
+            // mission reset misclassified the player and cleared
+            // mState; the exit locator only exists inside interiors.
+            if((mState == INSIDE) || (mState == ENTER) || mIn || mLoadedInteriorUID != tUID(0))
             {
                 if(1)
                 {
@@ -1622,11 +1764,14 @@ void InteriorManager::HandleEvent( EventEnum id, void* pEventData )
                     EventLocator* loc = (EventLocator*)pEventData;
                     if(loc->GetPlayerEntered())
                     {
+                        GameLog_Recordf( "Interior",
+                            "Exit locator entered, exit prompt registered (state %d)", (int)mState );
                         mExit->Enter(pCharacter);
                         pCharacter->AddActionButtonHandler(mExit);
                     }
                     else
                     {
+                        GameLog_Recordf( "Interior", "Exit locator left, exit prompt removed" );
                         mExit->Exit(pCharacter);
                         pCharacter->RemoveActionButtonHandler(mExit);
                     }
