@@ -4,9 +4,6 @@ An Android port of *The Simpsons: Hit & Run* with native support for PC mods.
 
 Springfield is open for business: install the universal APK, bring your own copy of the PC game, drop a mod into the `mods` folder, and select it in-game. No desktop launcher, injected DLL, or `Android/data` spelunking required.
 
-> **Current release: v1.2.0-mods**
->
-> **Cops in Springfield** and **Some Law Enforcement** are working completely. Chief Wiggum has inspected the evidence and, for once, the paperwork checks out.
 
 Only the **universal APK** is published. It contains both `arm64-v8a` and `armeabi-v7a` libraries, so the same download works on modern 64-bit phones and older 32-bit devices.
 
@@ -50,7 +47,15 @@ Download the universal APK from **Releases** and install it on your Android devi
 
 ### 2. Launch the game once
 
-Open the game and grant the storage permission it requests. This allows it to use an accessible folder in internal storage instead of hiding everything inside restricted `Android/data` folders.
+Open the game and grant the storage permission it requests.
+
+### Why you do not need to touch `Android/data`
+
+On newer Android versions, each app's private folder under `Android/data/` is locked down: file managers cannot freely browse or copy files into another app's folder there, which makes installing game files and mods painful. This port avoids that folder entirely.
+
+Instead, it asks for the **All files access** permission (`MANAGE_EXTERNAL_STORAGE`). With that permission granted, the game reads and writes in a normal, visible folder in shared internal storage, `Internal storage/Simpsons Hit and Run/`, which any file manager can open. The game files, mods, configuration, saves and `gamelog.txt` all live there, so you can copy, replace and back them up like any other folder on the phone. No root, no computer and no digging through restricted `Android/data` folders are needed.
+
+If you deny the permission, the game cannot reach that folder, so grant it before copying your game files.
 
 The game creates this structure:
 
