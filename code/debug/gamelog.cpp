@@ -218,7 +218,7 @@ namespace
                 fprintf( fp, "================================================================================\n" );
                 fprintf( fp, "The Simpsons: Hit & Run - Diagnostic Game Log\n" );
                 fprintf( fp, "Target file:     %s\n", filePath.c_str() );
-                fprintf( fp, "App Version:     v0.93.40 (versionCode 133)\n" );
+                fprintf( fp, "App Version:     v1.2.0 (versionCode 136)\n" );
                 fprintf( fp, "Compiled:        %s %s\n", __DATE__, __TIME__ );
 #if defined(RAD_ANDROID)
                 {
@@ -452,7 +452,7 @@ void GameLog::Initialize()
 
     char initMsg[ 256 ];
     snprintf( initMsg, sizeof( initMsg ),
-              "[%s] [INFO  ] [GameLog   ] Initialized diagnostic execution log (v0.93.40)", timeStr );
+              "[%s] [INFO  ] [GameLog   ] Initialized diagnostic execution log (v1.2.0)", timeStr );
     s_entries.push_back( initMsg );
 
     s_initialized = true;
