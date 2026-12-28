@@ -8,17 +8,6 @@
 
 ---
 
-## 📱 Available APK Builds
-
-Only two APK builds are published in **Releases**:
-
-| Variant | Target Architecture | Notes |
-| --- | --- | --- |
-| **Universal APK** (`*_universal.apk`) | `arm64-v8a` + `armeabi-v7a` | Works on virtually all Android devices (32-bit and 64-bit). |
-| **ARM64 APK** (`*_arm64.apk`) | `arm64-v8a` | Smaller download dedicated to modern 64-bit Android devices. |
-
----
-
 ## 📂 Storage & File Placement (`Android/data` Workaround)
 
 Modern Android versions (Android 11+) restrict user access to `Android/data/`. To make setup and mod management easy directly on the phone, **this version bypasses the `Android/data` limitation** (using `MANAGE_EXTERNAL_STORAGE` / all-files access) and moves everything into an accessible folder in **internal shared storage**:
