@@ -1,3 +1,5 @@
+[English](README.md) | [Português](README.pt-BR.md) | [Español](README.es.md) | [Italiano](README.it.md) | [Deutsch](README.de.md) | [简体中文](README.zh-CN.md) | [العربية](README.ar.md)
+
 # The Simpsons: Hit & Run — Android Mod Support 🍩
 
 An Android port of *The Simpsons: Hit & Run* with native support for PC mods.
