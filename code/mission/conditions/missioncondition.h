@@ -48,7 +48,8 @@ namespace MissionConditionNames
         "keepbarrel",
         "getcollectibles",
         "insidetrigger",
-        "destroycars"
+        "destroycars",
+        "outsidetrigger"
     };
 
 }
@@ -78,6 +79,7 @@ public:
         COND_GET_COLLECTIBLES,
         COND_INSIDE_TRIGGER,
         COND_DESTROY_CARS,
+        COND_OUTSIDE_TRIGGER,
 	    NUM_CONDITIONS
     };
 
@@ -230,7 +232,7 @@ class Locator;
 class InsideTriggerCondition : public MissionCondition
 {
 public:
-    InsideTriggerCondition();
+    InsideTriggerCondition( bool insideMode = true );
     virtual ~InsideTriggerCondition();
 
     void SetTriggerName( const char* name );
@@ -255,6 +257,8 @@ private:
     Locator* mLocator;
     bool mWasActive;
     bool mSavedActive;
+    bool mInsideMode;
+    bool mWasInside;
 };
 
 // Fails the stage when the player is caught in a Hit & Run. Vanilla

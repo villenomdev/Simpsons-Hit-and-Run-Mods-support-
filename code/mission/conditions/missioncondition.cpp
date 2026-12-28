@@ -169,16 +169,18 @@ bool MissionCondition::IsClose()
 //=============================================================================
 // InsideTriggerCondition
 //=============================================================================
-InsideTriggerCondition::InsideTriggerCondition() :
+InsideTriggerCondition::InsideTriggerCondition( bool insideMode ) :
     mThreshold( 0.0f ),
     mDecayRate( 0.0f ),
     mMaxVal( 0.0f ),
     mTimer( 0.0f ),
     mLocator( NULL ),
     mWasActive( true ),
-    mSavedActive( false )
+    mSavedActive( false ),
+    mInsideMode( insideMode ),
+    mWasInside( false )
 {
-    SetType( COND_INSIDE_TRIGGER );
+    SetType( insideMode ? COND_INSIDE_TRIGGER : COND_OUTSIDE_TRIGGER );
     mTriggerName[ 0 ] = '\0';
     mSoundName[ 0 ] = '\0';
 }
@@ -264,7 +266,9 @@ void InsideTriggerCondition::Update( unsigned int elapsedTime )
     }
 
     float dtSec = static_cast<float>( elapsedTime ) * 0.001f;
-    if( inside )
+    if( inside ) { mWasInside = true; }
+    bool badSide = mInsideMode ? inside : ( mWasInside && !inside );
+    if( badSide )
     {
         if( mThreshold <= 0.0f )
         {
