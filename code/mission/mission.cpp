@@ -696,6 +696,7 @@ namespace
         case MissionObjective::OBJ_GO_OUTSIDE: return "gooutside";
         case MissionObjective::OBJ_INSIDE_TRIGGER: return "insidetrigger";
         case MissionObjective::OBJ_OUTSIDE_TRIGGER: return "outsidetrigger";
+        case MissionObjective::OBJ_HIT_AND_RUN_RAGE: return "hitandrunrage";
         default: return "other";
         }
     }

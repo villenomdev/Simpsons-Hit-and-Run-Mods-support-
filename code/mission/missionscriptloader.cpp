@@ -1845,6 +1845,11 @@ MEMTRACK_PUSH_GROUP( "Mission - Objectives" );
             spInstance->mpObjective = new MultiTargetObjective( true );
             break;
         }
+    case MissionObjective::OBJ_HIT_AND_RUN_RAGE:
+        {
+            spInstance->mpObjective = new HitAndRunRageObjective();
+            break;
+        }
     default:
         {
             MissionObjective* objective = new MissionObjective();
@@ -3109,6 +3114,11 @@ MEMTRACK_PUSH_GROUP( "Mission - Conditions" );
     case MissionCondition::COND_DESTROY_CARS:
         {
             spInstance->mpCondition = new DestroyCarsCondition();
+            break;
+        }
+    case MissionCondition::COND_OUTSIDE_TRIGGER:
+        {
+            spInstance->mpCondition = new InsideTriggerCondition( false );
             break;
         }
     case MissionCondition::COND_HIT_AND_RUN_CAUGHT:
