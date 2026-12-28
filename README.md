@@ -1,80 +1,237 @@
-# The Simpsons: Hit & Run — Android Port (Experimental Native Mod Support)
+# The Simpsons: Hit & Run — Android Mod Support 🍩
 
-> ⚠️ **Experimental Project Notice**
+An Android port of *The Simpsons: Hit & Run* with native support for PC mods.
+
+Springfield is open for business: install the universal APK, bring your own copy of the PC game, drop a mod into the `mods` folder, and select it in-game. No desktop launcher, injected DLL, or `Android/data` spelunking required.
+
+> **Current release: v1.2.0-mods**
 >
-> This project is an **experimental** Android port of *The Simpsons: Hit & Run* focused on bringing **PC mod support** natively to Android devices. Porting mods built around a desktop game — many of which depend on *Lucas' Mod Launcher*, x86 memory hooks, injected DLL hacks, custom shaders, audio overrides, and Lua scripting — to run on Android is inherently difficult. Expect rough edges, mod-specific quirks, and ongoing experimentation.
->
-> This fork is the result of **vibecode combined with software engineering**, reverse engineering, and iterative debugging. **Everyone is welcome and completely free to test, fork, experiment with, and improve upon everything done so far.**
+> **Cops in Springfield** and **Some Law Enforcement** are working completely. Chief Wiggum has inspected the evidence and, for once, the paperwork checks out.
 
----
+Only the **universal APK** is published. It contains both `arm64-v8a` and `armeabi-v7a` libraries, so the same download works on modern 64-bit phones and older 32-bit devices.
 
-## 📂 Storage & File Placement (`Android/data` Workaround)
+## What this port does
 
-Modern Android versions (Android 11+) restrict user access to `Android/data/`. To make setup and mod management easy directly on the phone, **this version bypasses the `Android/data` limitation** (using `MANAGE_EXTERNAL_STORAGE` / all-files access) and moves everything into an accessible folder in **internal shared storage**:
+PC mods were built for Windows and, in many cases, for features provided by Lucas' Mod Launcher. This project implements the important parts of that environment directly in the Android engine instead of trying to run Windows code on a phone.
+
+Highlights include:
+
+- **Mod folders and `.lmlm` archives** — place either one in the `mods` folder.
+- **CustomFiles support** — loose-file overrides, path redirections, `AdditionalFiles`, and case-insensitive file lookup over the original `.rcf` archives.
+- **Lua support** — `CustomFiles.lua`, mod settings, PathHandlers, generated files, and the scripting used by supported mods.
+- **CustomText** — mission titles, briefings, objectives, popups, and failure messages come from the mod instead of leaking vanilla text into Springfield.
+- **Custom audio and dialogue** — mod voices, car sounds, music, and Ogg Vorbis files load from the mod.
+- **Custom shops and interiors** — mod sellers, shop conversations, interior centres, exit prompts, and restored player control after entering an interior.
+- **3D phone-booth previews** — mod cars appear as proper 3D side profiles on the pedestal instead of empty black shells.
+- **Custom limits** — supported limits such as the vehicle pool can be raised by the mod; long missions are no longer restricted to the old 25-stage ceiling.
+- **Mission scripting** — additional objectives, conditions, checkpoints, triggers, and other commands used by PC mods.
+- **Menu support** — mod frontends, static menu-camera backdrops, and `NoMainMenuCameraAnimations` are handled by the engine.
+- **Rendering fixes** — environment reflections on car paint and material colours that stay correct in dark scenes. Mayor Quimby is yellow again, as nature intended.
+- **Safe Frontend** — if a mod menu misbehaves, the game can use the complete original menu while keeping the rest of the mod active.
+- **Diagnostic gamelog** — detailed logs for tracking down missing files, unknown script commands, mission stages, crashes, and other mod problems.
+
+This is still an experimental port. It is tested with real mods on real hardware, but every mod is its own small traffic accident waiting to happen.
+
+## Before you start
+
+You need:
+
+1. The universal APK from the latest release.
+2. Your own copy of the PC version of *The Simpsons: Hit & Run*.
+3. A mod folder or `.lmlm` file, if you want to play with mods.
+
+No game assets are included in this repository or in the APK. You must provide the files from your own copy of the game.
+
+## Installation
+
+### 1. Install the APK
+
+Download the universal APK from **Releases** and install it on your Android device.
+
+### 2. Launch the game once
+
+Open the game and grant the storage permission it requests. This allows it to use an accessible folder in internal storage instead of hiding everything inside restricted `Android/data` folders.
+
+The game creates this structure:
 
 ```text
 /storage/emulated/0/Simpsons Hit and Run/
-├── files/   <-- Put your PC game base assets here (.rcf files, movies/, etc.)
-└── mods/    <-- Put your extracted mods here
+├── files/                    <- original PC game files
+├── mods/                     <- mod folders and .lmlm files
+└── Simpsons_configuration/
+    └── Simpsons_configuration.txt
 ```
 
-### 1. Base Game Assets (`files/`)
-You must provide **your own copy of the official PC release** of *The Simpsons: Hit & Run*. Copy the base game assets (such as `art.rcf`, `sound.rcf`, `music*.rcf`, `scripts.rcf`, `dialog*.rcf`, `missions.rcf`, `movies/`, etc.) into:
+In most file managers, `/storage/emulated/0/` is simply shown as **Internal storage**, so look for:
+
+```text
+Internal storage/Simpsons Hit and Run/
+```
+
+### 3. Copy the original game files
+
+Copy the assets from your PC copy into:
 
 ```text
 /storage/emulated/0/Simpsons Hit and Run/files/
 ```
 
-> **Note:** Backward-compatible fallback to the legacy paths (`Android/data/com.c4rlox.simpsons/files/` and `/storage/emulated/0/simpsons_mods/`) is still checked if files already live there, though using `/storage/emulated/0/Simpsons Hit and Run/` is recommended.
+This includes the `.rcf` archives and folders such as `movies/`, for example:
 
-### 2. Installing Mods (`mods/`)
-Place extracted mod folders or .lmlm inside:
+```text
+files/
+├── art.rcf
+├── dialog.rcf
+├── missions.rcf
+├── music.rcf
+├── scripts.rcf
+├── sound.rcf
+└── movies/
+```
+
+The exact set of files can vary by release and language. Copy the game data as it came from your PC installation.
+
+### 4. Add a mod
+
+Place a mod folder or `.lmlm` file in:
 
 ```text
 /storage/emulated/0/Simpsons Hit and Run/mods/
 ```
 
-For example:
+Examples:
 
 ```text
-/storage/emulated/0/Simpsons Hit and Run/mods/MyModName/CustomFiles/...
+mods/
+├── Cops in Springfield/
+│   ├── Meta.ini
+│   └── CustomFiles/
+└── Some Law Enforcement Mod.lmlm
 ```
 
+Do not bury the mod inside extra folders. For an extracted mod, its `Meta.ini` and `CustomFiles` should be directly inside the mod's own folder.
 
-### 3. Configuration (`Simpsons_configuration.txt`)
-When launched, the app generates its configuration file where you can toggle or select mods:
-
-- `enable_mods=true`
-- `mods_directory=/storage/emulated/0/Simpsons Hit and Run/mods`
-- `active_mod=<ModFolderName>` *(optional — auto-discovery and in-game selection are also supported)*
-
----
-
-## 🔧 What This Experimental Fork Implements
-
-Because PC mods rarely work out of the box outside Windows + *Lucas' Mod Launcher*, this branch adds native C++ / engine support for:
-
-- **Loose-file overrides & case-insensitive lookup**: mod assets override `.rcf` cement containers seamlessly.
-- **`CustomFiles.ini` & `AdditionalFiles/` support**: path redirections and occluded paths.
-- **Lua mod script integration**: `CustomFiles.lua`, `rewards.lua`, `game.lua`, and path handlers.
-- **Extended mission script commands, objectives & conditions**: `DisableTrigger`, `AddStageVehicleCharacter`, `RemoveStageVehicleCharacter`, checkpoints (`CHECKPOINT_HERE`, `IfCurrentCheckpoint`, `SetCheckpoint*`), stage `HitAndRun` controls, `SetParkedCarsEnabled`, `SetPedsEnabled`, `insidetrigger`, `outsidetrigger`, `camera`, `hitpeds`, and `destroycars`.
-- **Diagnostic execution logging (`gamelog.txt`)**: optional in-game logger saving diagnostics into `/storage/emulated/0/Simpsons Hit and Run/gamelog.txt` to debug tricky mods on real hardware.
-
-If a PC mod still fails, crashes, or behaves unexpectedly, check `gamelog.txt` — PC mods often target engine hooks or assets not yet replicated on Android. Feel free to open it, inspect what happened, and contribute fixes or improvements!
-
----
-
-## 🕹️ How to Enable Mods In-Game
+### 5. Select the mod in-game
 
 1. Launch the game.
-2. Go to **Options** → **Mods**.
-3. You will see a list of all available mods found inside `/storage/emulated/0/Simpsons Hit and Run/mods/`.
-4. Enable the mod you want, then **close and reopen the game** so the mod loads completely.
+2. Open **Options → Mods**.
+3. Select the mod you want to play.
+4. Close and reopen the game.
 
----
+The restart matters. Mods replace menus, scripts, missions, sounds, and other data while the game is loading, so the selected mod needs a fresh start to load completely.
 
-## 🙏 Credits & Upstream Lineage
+Putting a mod in the `mods` folder does not activate it by itself. Select **None / Vanilla** in **Options → Mods** and restart when you want the original game again. Vanilla really means vanilla: no files are taken from the mod folders.
 
-- Original console ports (*Nintendo Switch* & *PS Vita*): [ZenoArrows/The-Simpsons-Hit-and-Run](https://github.com/ZenoArrows/The-Simpsons-Hit-and-Run)
+## Safe Frontend
+
+Some mods replace the entire main menu. If a mod menu is broken, blank, or crashes before you can reach the options, enable Safe Frontend.
+
+Open:
+
+```text
+/storage/emulated/0/Simpsons Hit and Run/Simpsons_configuration/Simpsons_configuration.txt
+```
+
+Set:
+
+```ini
+safe_frontend=true
+```
+
+Then restart the game.
+
+With Safe Frontend enabled, the original menu is used as one coherent whole while the selected mod's gameplay remains active. Because the complete menu asset tree is bypassed, menu and HUD tweaks supplied through those assets are also bypassed.
+
+Set it back to `false` and restart to use the mod's own menu again.
+
+## Troubleshooting
+
+### The game cannot find the original files
+
+Check that the `.rcf` files are directly inside:
+
+```text
+/storage/emulated/0/Simpsons Hit and Run/files/
+```
+
+They should not be inside another nested `files` folder.
+
+### The mod does not appear in Options → Mods
+
+Check that the mod folder or `.lmlm` file is directly inside:
+
+```text
+/storage/emulated/0/Simpsons Hit and Run/mods/
+```
+
+For an extracted mod, open its folder and confirm that `Meta.ini` is there. If you see another folder with the same mod name inside it, the mod was probably extracted one level too deep.
+
+### The mod was selected, but nothing changed
+
+Close the game completely and reopen it. Selecting a mod does not reload the menus, scripts, and missions that are already in memory.
+
+### The menu is broken or the game closes immediately
+
+Enable `safe_frontend=true` as described above and restart. If the game then reaches the original menu, the problem is in the mod's frontend assets or in frontend support that is not implemented yet.
+
+### A mission behaves strangely or the game crashes
+
+Enable the gamelog, reproduce the problem, and inspect:
+
+```text
+/storage/emulated/0/Simpsons Hit and Run/gamelog.txt
+```
+
+The gamelog can be enabled from the in-game options or by setting this in `Simpsons_configuration.txt`:
+
+```ini
+enable_gamelog=true
+```
+
+It records the active configuration, mission stages, missing files, unknown script commands, Lua errors, and crash information. When reporting a problem, include the gamelog from the same session, the mod name and version, and a short description of exactly where it happened. A screenshot or video of the moment helps more than a dramatic retelling from the Springfield police blotter.
+
+## Limitations
+
+Not every Lucas' Mod Launcher feature is implemented yet.
+
+In particular:
+
+- Windows DLLs and x86 memory hooks cannot run on Android. Their behaviour has to be reimplemented in the engine.
+- Some hacks involving custom characters, traffic, trigger actions, animations, bonus missions, road behaviour, statistics, and additional internal limits are incomplete or not implemented.
+- A mod may load and still fail later when a mission uses a feature the port does not support yet.
+- Mods are not guaranteed to work merely because they work on PC. Compatibility improves as more real mods are tested and the missing engine features are implemented generally, rather than patched one mod at a time.
+
+If a mod fails, the gamelog is the best place to start. It usually shows whether the problem is a missing file, an unknown command, an unsupported objective or condition, or a crash in the engine.
+
+## Tested mods
+
+The current release was tested on device with:
+
+- **Cops in Springfield** — missions, custom text and voices, shops, phone-booth previews, interiors, retry paths, and gameplay.
+- **Some Law Enforcement** — custom menu, New Game loading, missions, dialogue, and gameplay.
+
+Other mods may work, especially if they use the same standard features, but they have not all been tested.
+
+## Credits
+
+- Original console ports for Nintendo Switch and PS Vita: [ZenoArrows/The-Simpsons-Hit-and-Run](https://github.com/ZenoArrows/The-Simpsons-Hit-and-Run)
 - Android port foundation: [Carlox33/The-Simpsons-Hit-and-Run-Android](https://github.com/Carlox33/The-Simpsons-Hit-and-Run-Android)
-- Experimental native mod loader, vibecode, engine fixes, and Android storage workaround: this repository — open for everyone to test, remix, and improve.
+- Native Android mod support, engine fixes, storage handling, and continued development: this repository.
+
+Thanks also to the mod authors whose work exposes the missing pieces. Every broken mission in Springfield teaches the engine something new.
+
+## Contributing
+
+Testing, bug reports, and code contributions are welcome.
+
+For a useful bug report, include:
+
+- Device model and Android version
+- APK version
+- Mod name and version
+- Whether Safe Frontend was enabled
+- What you were doing when the problem happened
+- `gamelog.txt` from the same session
+- A screenshot or video, if possible
+
+Please do not upload original game assets or copyrighted mod files unless you have the right to share them.
