@@ -36,6 +36,8 @@
 #include <mission/gameplaymanager.h>
 #include <mission/missionmanager.h>
 #include <mission/objectives/missionobjective.h>
+#include <worldsim/hitnrunmanager.h>
+#include <debug/gamelog.h>
 
 #include <presentation/gui/ingame/guimanageringame.h>
 #include <presentation/gui/ingame/guiscreenhud.h>
@@ -1944,6 +1946,23 @@ void CameraObjective::OnFinalize()
         mListening = false;
     }
     AnimatedCam::ClearCamera();
+}
+
+//=============================================================================
+// HitAndRunRageObjective (Additional Script Functionality: hitandrunrage)
+// Completes when the Hit & Run meter is full / chase is active.
+//=============================================================================
+HitAndRunRageObjective::HitAndRunRageObjective() {}
+HitAndRunRageObjective::~HitAndRunRageObjective() {}
+void HitAndRunRageObjective::OnUpdate( unsigned int )
+{
+    if( GetFinished() ) return;
+    HitnRunManager* hnr = GetHitnRunManager();
+    if( hnr != NULL && ( hnr->IsHitnRunActive() || hnr->GetHitnRunValue() >= 100.0f ) )
+    {
+        GameLog::Logf( "Mission", "hitandrunrage complete value=%.1f active=%d", hnr->GetHitnRunValue(), hnr->IsHitnRunActive() ? 1 : 0 );
+        SetFinished( true );
+    }
 }
 
 //=============================================================================

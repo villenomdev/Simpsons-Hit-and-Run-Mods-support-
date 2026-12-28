@@ -77,7 +77,8 @@ namespace MissionObjectiveNames
         "outsidetrigger",
         "camera",
         "hitpeds",
-        "destroycars"
+        "destroycars",
+        "hitandrunrage"
     };
 
 }
@@ -120,6 +121,7 @@ public:
         OBJ_CAMERA,
         OBJ_HIT_PEDS,
         OBJ_DESTROY_CARS,
+        OBJ_HIT_AND_RUN_RAGE,
 	    NUM_OBJECTIVES
     };
 
@@ -278,6 +280,15 @@ private:
     bool mCanSkip;
     bool mListening;
     unsigned int mElapsedMs;
+};
+
+class HitAndRunRageObjective : public MissionObjective
+{
+public:
+    HitAndRunRageObjective();
+    virtual ~HitAndRunRageObjective();
+protected:
+    virtual void OnUpdate( unsigned int elapsedTime );
 };
 
 class MultiTargetObjective : public MissionObjective
