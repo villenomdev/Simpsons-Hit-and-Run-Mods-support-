@@ -18,12 +18,13 @@
 
 #include <microprofile.h>
 
-// Round 40: draw-time GL state was never logged; rounds 32-37 only
-// logged inventory binding/upload, and their caps exhausted in the
-// frontend. Sample DrawPrimBuffer state into the gamelog.
+// Round 40/41: draw-time GL state was never logged at the white
+// moment; count-based caps exhausted in the frontend/m7sd. Round 41
+// logs first draw per material uid / first Display per prim buffer.
 extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
 static int s_drawDiagCall = 0;
 static int s_drawDiagLogged = 0;
+static unsigned s_seenUid[8192]; // 0 = empty; material uid is never 0
 
 // vertex arrays rendering
 GLenum primTypeTable[5] =
@@ -321,7 +322,10 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
 
         "void main() {\n"
         "    vec4 c = texture2D(tex, tc) * cpri + csec;\n"
-        "    c.rgb += texture2D(refl, envtc).rgb * envblend.rgb;\n"
+        // Round 41: terrain has no normal, envtc comes from
+        // normalize(0) (UB); NaN * 0 envblend is still NaN on some
+        // drivers. Skip the sample entirely when envblend is zero.
+        "    if (dot(envblend.rgb, envblend.rgb) > 0.0) { c.rgb += texture2D(refl, envtc).rgb * envblend.rgb; }\n"
         "    gl_FragColor = c;\n"
         "}\n"
     );
@@ -340,7 +344,10 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
 
         "void main() {\n"
         "    vec4 c = texture2D(tex, tc) * cpri + csec;\n"
-        "    c.rgb += texture2D(refl, envtc).rgb * envblend.rgb;\n"
+        // Round 41: terrain has no normal, envtc comes from
+        // normalize(0) (UB); NaN * 0 envblend is still NaN on some
+        // drivers. Skip the sample entirely when envblend is zero.
+        "    if (dot(envblend.rgb, envblend.rgb) > 0.0) { c.rgb += texture2D(refl, envtc).rgb * envblend.rgb; }\n"
         "    if (c.a < alpharef) discard;\n"
         "    gl_FragColor = c;\n"
         "}\n"
@@ -830,6 +837,10 @@ pglPrimBuffer::pglPrimBuffer(pglContext* c, pddiPrimType type, unsigned vertexFo
 
     mem = stride * nVertex;
     buffer = new unsigned char[mem];
+    // Round 41: a partial vertex list must not upload heap garbage
+    // as UV/colour (white 0xFF colour region is one white suspect).
+    memset(buffer, 0, mem);
+    bufferContextID = 0;
 
     unsigned char* ptr = buffer;
     coord = (float*)ptr;
@@ -883,9 +894,14 @@ pglPrimBuffer::~pglPrimBuffer()
     context->ADD_STAT(PDDI_STAT_BUFFERED_COUNT, -1);
     context->ADD_STAT(PDDI_STAT_BUFFERED_ALLOC, -mem / 1024.0f);
 
-    GLuint buffers[] = { vertexBuffer, indexBuffer };
-    glDeleteBuffers(2, buffers);
-    glDeleteVertexArraysOES(1, &vertexArray);
+    // Round 41: ids from a dead context may name live objects in
+    // the current one; only delete when still in that context.
+    if(context && context->contextID == bufferContextID)
+    {
+        GLuint buffers[] = { vertexBuffer, indexBuffer };
+        glDeleteBuffers(2, buffers);
+        glDeleteVertexArraysOES(1, &vertexArray);
+    }
 }
 
 pddiPrimBufferStream* pglPrimBuffer::Lock()
@@ -941,6 +957,16 @@ void pglPrimBuffer::SetIndices(unsigned short* i, int count)
 void pglPrimBuffer::Display(void)
 {
     MICROPROFILE_SCOPEI("PDDI", "pglPrimBuffer::Display", MP_RED);
+
+    // Round 41: mirror pglTexture context handling. A VAO/VBO from
+    // a dead context can alias another object's state (position
+    // right, UV/colour attribs wrong) instead of failing cleanly.
+    if(context && context->contextID != bufferContextID)
+    {
+        bufferContextID = context->contextID;
+        valid = false;
+        vertexArray = vertexBuffer = indexBuffer = 0;
+    }
 
     if(!valid)
     {
@@ -1035,6 +1061,51 @@ protected:
 };
 */
 
+// Round 41: UV/colour ranges of the CPU vertex buffer, proving
+// what was uploaded to the VBO. Offsets mirror the ctor/Display
+// layout (pos, normal?, uv?, colour?; stride 36).
+void pglPrimBuffer::DiagRanges(float* uvMin, float* uvMax, unsigned* colMin, unsigned* colMax) const
+{
+    uvMin[0] = uvMin[1] = uvMax[0] = uvMax[1] = 0.0f;
+    *colMin = 0xffffffffu; *colMax = 0;
+    if(!buffer || !allocated) { *colMin = 0; return; }
+    unsigned off = 12;
+    if(vertexType & PDDI_V_NORMAL) off += 12;
+    unsigned uvOff = (vertexType & 0xf) ? off : 0;
+    if(vertexType & 0xf) off += 8;
+    unsigned colOff = (vertexType & PDDI_V_COLOUR) ? off : 0;
+    unsigned n = total ? total : allocated;
+    if(n > allocated) n = allocated;
+    bool first = true;
+    for(unsigned v = 0; v < n; v++)
+    {
+        const unsigned char* rec = buffer + v * stride;
+        if(uvOff)
+        {
+            float u, w;
+            memcpy(&u, rec + uvOff, 4);
+            memcpy(&w, rec + uvOff + 4, 4);
+            if(first) { uvMin[0] = uvMax[0] = u; uvMin[1] = uvMax[1] = w; }
+            else
+            {
+                if(u < uvMin[0]) uvMin[0] = u;
+                if(u > uvMax[0]) uvMax[0] = u;
+                if(w < uvMin[1]) uvMin[1] = w;
+                if(w > uvMax[1]) uvMax[1] = w;
+            }
+        }
+        if(colOff)
+        {
+            unsigned c;
+            memcpy(&c, rec + colOff, 4);
+            if(c < *colMin) *colMin = c;
+            if(c > *colMax) *colMax = c;
+        }
+        first = false;
+    }
+    if(!colOff) *colMin = 0;
+}
+
 void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
 {
     if(!mat)
@@ -1043,38 +1114,151 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
     pddiBaseShader* material = (pddiBaseShader*)mat;
     ADD_STAT(PDDI_STAT_MATERIAL_OPS, !material->IsCurrent());
 
-    bool diag = GameLog_Recordf && ((++s_drawDiagCall % 997) == 0) && s_drawDiagLogged < 400;
+    // Round 41: round 40 sampled every 997th draw with a 400 cap,
+    // which exhausted 2 s before l2z1 even loaded -- again zero GL
+    // evidence at the white moment. Log the FIRST draw of each
+    // material uid and the first Display of each prim buffer
+    // instead: finite, identity-deduplicated, and it necessarily
+    // captures m7 terrain the first time it is drawn.
+    s_drawDiagCall++;
     bool wasCurrent = material->IsCurrent();
     unsigned uidBefore = material->GetUID();
     unsigned curBefore = pddiBaseShader::GetCurrentUID();
+    bool firstForMat = false;
+    if(uidBefore)
+    {
+        unsigned slot = (uidBefore * 2654435761u) & 8191;
+        for(int k = 0; k < 8192; k++)
+        {
+            unsigned t = (slot + k) & 8191;
+            if(s_seenUid[t] == uidBefore) break;
+            if(s_seenUid[t] == 0) { s_seenUid[t] = uidBefore; firstForMat = true; break; }
+        }
+    }
+    pglPrimBuffer* prim = (pglPrimBuffer*)buffer;
+    bool firstForBuffer = prim && !prim->IsValid();
 
     material->SetMaterial();
 
-    if(diag)
+    // Round 41 fix: the material cache is only cleared at
+    // BeginFrame. If anything changed program/blend outside
+    // SetMaterial within the frame (FMV, GUI, shadow, another
+    // pass) and this material was already current, SetPass was
+    // skipped and the draw runs with stale program/lit/envblend/
+    // blend. Verify the two cheap invariants and force the pass
+    // on mismatch; the cache still serves the common case.
+    {
+        const pglTextureEnv* env = ((pglMat*)material)->GetTexEnv();
+        pglProgram* expected = env->texture
+            ? (env->alphaTest ? alphaTestProgram : textureProgram)
+            : colorProgram;
+        bool blendOn = glIsEnabled(GL_BLEND) == GL_TRUE;
+        bool blendWanted = env->alphaBlendMode != PDDI_BLEND_NONE;
+        if(currentProgram != expected || blendOn != blendWanted)
+        {
+            static int s_forcedPass = 0;
+            if(GameLog_Recordf && s_forcedPass < 200)
+            {
+                s_forcedPass++;
+                GameLog_Recordf("Shader",
+                    "[Shader] forced SetPass uid=%u wasCurrent=%d progMismatch=%d blend=%d wanted=%d",
+                    uidBefore, wasCurrent ? 1 : 0,
+                    currentProgram != expected ? 1 : 0,
+                    blendOn ? 1 : 0, blendWanted ? 1 : 0);
+            }
+            ((pglMat*)material)->SetPass(0);
+        }
+    }
+
+    prim->Display();
+
+    if(GameLog_Recordf && (firstForMat || firstForBuffer) && s_drawDiagLogged < 4000)
     {
         s_drawDiagLogged++;
         const pglTextureEnv* env = ((pglMat*)material)->GetTexEnv();
-        GLint prog = 0, binding = 0, active = 0;
+        GLint prog = 0, bind0 = 0, bind1 = 0, active = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
         glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
         glActiveTexture(GL_TEXTURE0);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bind0);
+        GLint minF = 0, magF = 0, wrapS = 0, wrapT = 0, lvlW = -1, lvlH = -1;
+        if(bind0)
+        {
+            glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &minF);
+            glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &magF);
+            glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrapS);
+            glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wrapT);
+            // Not core GLES2: only call when glad resolved it.
+            if(glad_glGetTexLevelParameteriv)
+            {
+                glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &lvlW);
+                glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &lvlH);
+            }
+        }
+        glActiveTexture(GL_TEXTURE1);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bind1);
+        glActiveTexture(GL_TEXTURE0);
+        GLint lit = -1, texUnit = -1, reflUnit = -1;
+        float envBlend[4] = {0,0,0,0};
+        GLint loc;
+        if(prog && (loc = glGetUniformLocation(prog, "lit")) >= 0)
+            glGetUniformiv(prog, loc, &lit);
+        if(prog && (loc = glGetUniformLocation(prog, "tex")) >= 0)
+            glGetUniformiv(prog, loc, &texUnit);
+        if(prog && (loc = glGetUniformLocation(prog, "refl")) >= 0)
+            glGetUniformiv(prog, loc, &reflUnit);
+        if(prog && (loc = glGetUniformLocation(prog, "envblend")) >= 0)
+            glGetUniformfv(prog, loc, envBlend);
+        GLint blendSrc = 0, blendDst = 0, blendEq = 0;
+        glGetIntegerv(GL_BLEND_SRC_RGB, &blendSrc);
+        glGetIntegerv(GL_BLEND_DST_RGB, &blendDst);
+        glGetIntegerv(GL_BLEND_EQUATION_RGB, &blendEq);
+        // VAO is still bound after Display: prove attrib state.
+        GLint atEn[4] = {0,0,0,0}, atSize[4] = {0,0,0,0};
+        GLint atStride[4] = {0,0,0,0}, atBuf[4] = {0,0,0,0};
+        for(int a = 0; a < 4; a++)
+        {
+            glGetVertexAttribiv(a, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &atEn[a]);
+            glGetVertexAttribiv(a, GL_VERTEX_ATTRIB_ARRAY_SIZE, &atSize[a]);
+            glGetVertexAttribiv(a, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &atStride[a]);
+            glGetVertexAttribiv(a, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &atBuf[a]);
+        }
+        float uvMin[2] = {0,0}, uvMax[2] = {0,0};
+        unsigned colMin = 0, colMax = 0;
+        if(prim) prim->DiagRanges(uvMin, uvMax, &colMin, &colMax);
         const char* kind = (currentProgram == colorProgram) ? "color" :
                            (currentProgram == textureProgram) ? "texture" :
                            (currentProgram == alphaTestProgram) ? "alpha" : "other";
         GameLog_Recordf("Shader",
-            "[Shader] draw call=%d mat=%p uid=%u cur=%u wasCurrent=%d tex=%p gltex=%u valid=%d type=%d %dx%d prog=%s glprog=%d bind0=%d active=0x%x ctx=%u",
-            s_drawDiagCall, (void*)material, uidBefore, curBefore, wasCurrent ? 1 : 0,
+            "[Shader] draw1 call=%d uid=%u cur=%u wasCurrent=%d firstMat=%d firstBuf=%d "
+            "tex=%p gltex=%u valid=%d type=%d %dx%d lvl=%dx%d filt=%d/%d wrap=%x/%x "
+            "prog=%s glprog=%d bind0=%d bind1=%d units=%d/%d active=0x%x ctx=%u "
+            "envLit=%d lit=%d envb=%.2f,%.2f,%.2f blendMode=%d blendOn=%d eq=0x%x src=0x%x dst=0x%x "
+            "vtype=0x%x alloc=%u idx=%u uv=%.2f..%.2f,%.2f..%.2f col=%08x..%08x "
+            "atEn=%d%d%d%d atSize=%d,%d,%d,%d atStride=%d,%d,%d,%d atBuf=%d,%d,%d,%d glErr=0x%x",
+            s_drawDiagCall, uidBefore, curBefore, wasCurrent ? 1 : 0,
+            firstForMat ? 1 : 0, firstForBuffer ? 1 : 0,
             (void*)env->texture,
             env->texture ? env->texture->GetGLTexture() : 0,
             env->texture ? (env->texture->GetValid() ? 1 : 0) : 0,
             env->texture ? env->texture->GetType() : -1,
             env->texture ? env->texture->GetWidth() : 0,
             env->texture ? env->texture->GetHeight() : 0,
-            kind, prog, binding, active, contextID);
+            lvlW, lvlH, minF, magF, wrapS, wrapT,
+            kind, prog, bind0, bind1, texUnit, reflUnit, active, contextID,
+            env->lit ? 1 : 0, lit, envBlend[0], envBlend[1], envBlend[2],
+            (int)env->alphaBlendMode, glIsEnabled(GL_BLEND) == GL_TRUE ? 1 : 0,
+            blendEq, blendSrc, blendDst,
+            prim ? prim->GetVertexType() : 0,
+            prim ? prim->GetAllocated() : 0,
+            prim ? prim->GetIndexCount() : 0,
+            uvMin[0], uvMax[0], uvMin[1], uvMax[1], colMin, colMax,
+            atEn[0], atEn[1], atEn[2], atEn[3],
+            atSize[0], atSize[1], atSize[2], atSize[3],
+            atStride[0], atStride[1], atStride[2], atStride[3],
+            atBuf[0], atBuf[1], atBuf[2], atBuf[3],
+            (unsigned)glGetError());
     }
-
-    ((pglPrimBuffer*)buffer)->Display();
 }
 
 // lighting

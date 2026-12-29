@@ -15,7 +15,7 @@
 #include <microprofile.h>
 // Round 35 decisive texture-upload diagnostics.
 extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
-static int s_texDiagCount = 0;
+static int s_texUploadSeq = 0; // round 41 anomaly-gated upload log
 
 static inline GLenum PickPixelFormat(pddiPixelFormat format)
 {
@@ -206,17 +206,46 @@ void pglTexture::SetGLState(unsigned int textureUnit)
 
         GLenum uploadError = glGetError();
         valid = (uploadError == GL_NO_ERROR);
-        if(GameLog_Recordf && s_texDiagCount < 120)
+        // Round 41: anomaly-gated upload stats. The old 120 cap
+        // exhausted in the frontend, before l2z1 loaded. Compute
+        // stats on every upload, log only anomalies, errors and
+        // every 64th control. Sampling is restricted to types
+        // whose CPU allocation is exactly xSize*ySize*4:
+        // palettized forces bpp=32 before allocation, RGB is
+        // created at 32bpp. DXT/YUV/16bpp are never touched
+        // (build 133 crash lesson).
+        s_texUploadSeq++;
+        bool safe32 = (type == PDDI_TEXTYPE_RGB || type == PDDI_TEXTYPE_PALETTIZED)
+                   && lock.depth == 32 && bits && bits[0] && xSize > 0 && ySize > 0;
+        unsigned white = 0, samples = 0;
+        unsigned long long sum[4] = {0,0,0,0};
+        unsigned fnv = 2166136261u;
+        if(safe32)
         {
-            // Round 37: CPU pixel sampling removed. It crashed on
-            // DXT (build 133) and terrain textures are DXT anyway
-            // (white=0/0), so it bought nothing for the white-map
-            // hunt while touching every upload. Keep only the
-            // capped upload/GL-error line, no data access.
-            s_texDiagCount++;
-            GameLog_Recordf("Shader", "[Shader] tex upload ptr=%p gl=%u size=%dx%d type=%d native=%d valid=%d glError=0x%x",
-                            (void*)this, gltexture, xSize, ySize, (int)type, lock.native ? 1 : 0,
-                            valid ? 1 : 0, (unsigned)uploadError);
+            const unsigned char* px0 = (const unsigned char*)bits[0];
+            unsigned long long totalPx = (unsigned long long)xSize * (unsigned long long)ySize;
+            unsigned long long step = totalPx > 4096 ? totalPx / 4096 : 1;
+            for(unsigned long long px = 0; px < totalPx; px += step)
+            {
+                const unsigned char* q = px0 + px * 4; // px < totalPx: in bounds
+                for(int c = 0; c < 4; c++) sum[c] += q[c];
+                if(q[0] == 255 && q[1] == 255 && q[2] == 255) white++;
+                unsigned word;
+                memcpy(&word, q, 4);
+                fnv = (fnv ^ word) * 16777619u;
+                samples++;
+            }
+        }
+        bool anomaly = safe32 && samples && (white * 10 > samples * 9);
+        if(GameLog_Recordf && (anomaly || uploadError || (s_texUploadSeq % 64) == 0))
+        {
+            GameLog_Recordf("Shader", "[Shader] tex upload seq=%d ptr=%p gl=%u size=%dx%d type=%d depth=%d native=%d valid=%d glError=0x%x mean=%llu,%llu,%llu,%llu white=%u/%u fnv=%08x",
+                            s_texUploadSeq, (void*)this, gltexture, xSize, ySize, (int)type,
+                            lock.depth, lock.native ? 1 : 0, valid ? 1 : 0,
+                            (unsigned)uploadError,
+                            samples ? sum[0]/samples : 0, samples ? sum[1]/samples : 0,
+                            samples ? sum[2]/samples : 0, samples ? sum[3]/samples : 0,
+                            white, samples, fnv);
         }
     }
     else
@@ -337,7 +366,10 @@ pglTexture::pglTexture(pglContext* c)
 
 pglTexture::~pglTexture()
 {
-    if(gltexture) glDeleteTextures(1, &gltexture);
+    // Round 41: in a new context this id may belong to a live
+    // texture; only delete in the context that created it.
+    if(gltexture && context && context->contextID == contextID)
+        glDeleteTextures(1, &gltexture);
 
     if(bits)
     {

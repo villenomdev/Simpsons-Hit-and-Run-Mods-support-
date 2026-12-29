@@ -153,6 +153,13 @@ public:
 
     void Display(void);
 
+    // Round 41 diagnostics / context handling.
+    bool IsValid(void) const { return valid; }
+    unsigned GetVertexType(void) const { return vertexType; }
+    unsigned GetAllocated(void) const { return allocated; }
+    unsigned GetIndexCount(void) const { return indexCount; }
+    void DiagRanges(float* uvMin, float* uvMax, unsigned* colMin, unsigned* colMax) const;
+
 protected:
     friend class pglPrimBufferStream;
     pglPrimBufferStream* stream;
@@ -179,6 +186,7 @@ protected:
     bool hasIndices;
 
     bool valid;
+    unsigned bufferContextID;
     GLuint vertexBuffer;
     GLuint indexBuffer;
     GLuint vertexArray;

@@ -17,6 +17,7 @@
 // material cache. Log NULL-texture passes (capped) to the gamelog.
 extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
 static int s_nullTexDiag = 0;
+static unsigned s_nullSeenUid[4096]; // round 41 dedup
 
 pddiShadeColourTable pglMat::colourTable[] = 
 {
@@ -287,11 +288,29 @@ void pglMat::SetDevPass(unsigned pass)
 
     int i = 0;
 
-    if(!texEnv[i].texture && GameLog_Recordf && s_nullTexDiag < 100)
+    // Round 41: dedup by uid. The old 100 cap burned in 4 s on two
+    // frontend materials, so a NULL-texture terrain material at m7
+    // would never have been logged.
+    if(!texEnv[i].texture && GameLog_Recordf && s_nullTexDiag < 2000)
     {
-        s_nullTexDiag++;
-        GameLog_Recordf("Shader", "[Shader] SetDevPass NULL texture mat=%p uid=%u alphaTest=%d lit=%d",
-                        (void*)this, GetUID(), texEnv[i].alphaTest ? 1 : 0, texEnv[i].lit ? 1 : 0);
+        unsigned uid = GetUID();
+        bool seen = false;
+        if(uid)
+        {
+            unsigned slot = (uid * 2654435761u) & 4095;
+            for(int k = 0; k < 4096; k++)
+            {
+                unsigned t = (slot + k) & 4095;
+                if(s_nullSeenUid[t] == uid) { seen = true; break; }
+                if(s_nullSeenUid[t] == 0) { s_nullSeenUid[t] = uid; break; }
+            }
+        }
+        if(!seen)
+        {
+            s_nullTexDiag++;
+            GameLog_Recordf("Shader", "[Shader] SetDevPass NULL texture mat=%p uid=%u alphaTest=%d lit=%d",
+                            (void*)this, uid, texEnv[i].alphaTest ? 1 : 0, texEnv[i].lit ? 1 : 0);
+        }
     }
 
     context->SetTextureEnvironment(&texEnv[i]);
