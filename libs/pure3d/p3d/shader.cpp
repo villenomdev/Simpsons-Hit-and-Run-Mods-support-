@@ -15,9 +15,9 @@
 // diagnostics never reached gamelog.txt on device. Route them through
 // the game's diagnostic log (extern "C" in code/debug/gamelog.cpp,
 // same libmain.so). Capped so a broken mod cannot flood the log.
-extern "C" void GameLog_Recordf(const char* tag, const char* fmt, ...);
+extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
 static int s_shaderDiagCount = 0;
-#define SHADER_DIAG(...) do { if(s_shaderDiagCount < 200) { s_shaderDiagCount++; \
+#define SHADER_DIAG(...) do { if(GameLog_Recordf && s_shaderDiagCount < 200) { s_shaderDiagCount++; \
     GameLog_Recordf("Shader", __VA_ARGS__); } } while(0)
 
 // Round 33: accept only textures that actually have a pddi texture,

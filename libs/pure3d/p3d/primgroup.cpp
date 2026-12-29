@@ -77,9 +77,9 @@ tPrimGroup::tPrimGroup(int nVertex) :
 
 // Round 33: see primgroup.hpp. p3d::printf is a no-op in release, so
 // diagnostics go through the game log (same libmain.so), capped.
-extern "C" void GameLog_Recordf(const char* tag, const char* fmt, ...);
+extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
 static int s_primGroupDiagCount = 0;
-#define PG_DIAG(...) do { if(s_primGroupDiagCount < 200) { s_primGroupDiagCount++; \
+#define PG_DIAG(...) do { if(GameLog_Recordf && s_primGroupDiagCount < 200) { s_primGroupDiagCount++; \
     GameLog_Recordf("Shader", __VA_ARGS__); } } while(0)
 
 void tPrimGroup::SetPendingShaderName(const char* name)
