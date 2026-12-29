@@ -33,6 +33,9 @@ public:
     // a one-shot miss at parse time rendered terrain/buildings white
     // for the whole mission with no way to recover.
     void  SetTextureByName(unsigned paramName, const char* texName, tTexture* v);
+    // Round 44: keep video textures (VideoTextureSupport) alive for
+    // the shader's lifetime; released in the destructor.
+    bool  AddVideoTexture(tTexture* v);
     void  SetInt(unsigned paramName, int v) {shader->SetInt(paramName, v);}
     void  SetFloat(unsigned paramName, float v) {shader->SetFloat(paramName, v);}
     void  SetColour(unsigned paramName, pddiColour v) {shader->SetColour(paramName, v);}
@@ -58,6 +61,9 @@ private:
     mutable PendingTexture pendingTextures[MAX_PENDING_TEXTURES];
     mutable int            nPendingTextures;
     mutable unsigned       pendingRetryCounter;
+    static const int MAX_VIDEO_TEXTURES = 4;
+    tTexture* videoTextures[MAX_VIDEO_TEXTURES];
+    int       nVideoTextures;
     void ResolvePendingTextures(void) const;
 
 };

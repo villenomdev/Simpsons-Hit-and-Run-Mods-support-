@@ -9,13 +9,31 @@
 #include "p3d/utility.hpp"
 #include "p3d/chunkfile.hpp"
 #include "p3d/texture.hpp"
+#include <pddi/gles/gltex.hpp>
 #include <string.h>
+#include <strings.h>
 
 // Round 33: p3d::printf is a no-op in release, so round 32's shader
 // diagnostics never reached gamelog.txt on device. Route them through
 // the game's diagnostic log (extern "C" in code/debug/gamelog.cpp,
 // same libmain.so). Capped so a broken mod cannot flood the log.
 extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
+// Round 44: VideoTextureSupport decoder in radmovie (FFmpeg).
+extern "C" __attribute__((weak)) void* VideoTexture_Open(const char* vfsPath, int* outW, int* outH);
+extern "C" __attribute__((weak)) void VideoTexture_Close(void* handle);
+
+// Lucas Video Texture Support: the TEX parameter is a VFS path
+// starting with '/' to a Bink file, e.g. "/GameData/movies/x.rmv".
+static bool IsVideoTexturePath(const char* texName)
+{
+    if(!texName || texName[0] != '/')
+        return false;
+    size_t len = strlen(texName);
+    if(len < 5)
+        return false;
+    const char* ext = texName + len - 4;
+    return strcasecmp(ext, ".rmv") == 0 || strcasecmp(ext, ".bik") == 0;
+}
 static int s_shaderDiagCount = 0;
 #define SHADER_DIAG(...) do { if(GameLog_Recordf && s_shaderDiagCount < 200) { s_shaderDiagCount++; \
     GameLog_Recordf("Shader", __VA_ARGS__); } } while(0)
@@ -28,14 +46,14 @@ static bool AcceptUsableTexture(IRefCount* obj, void*)
     return tex && tex->GetTexture() != NULL;
 }
 
-tShader::tShader() : nPendingTextures(0), pendingRetryCounter(0)
+tShader::tShader() : nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
 {
     shader = p3d::device->NewShader("simple");
     shader->AddRef();
 }
 
 tShader::tShader(const char* shaderName, char* definition)
-    : nPendingTextures(0), pendingRetryCounter(0)
+    : nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
 {
     shader = p3d::device->NewShader(shaderName, definition);
     shader->AddRef();
@@ -91,8 +109,21 @@ pddiShader* tShader::GetShader(void) const
     return shader;
 }
 
+bool tShader::AddVideoTexture(tTexture* v)
+{
+    // Takes ownership of the caller's initial reference
+    // (radRefCount starts at 1); released in ~tShader.
+    if(!v || nVideoTextures >= MAX_VIDEO_TEXTURES)
+        return false;
+    videoTextures[nVideoTextures++] = v;
+    return true;
+}
+
 tShader::~tShader()
 {
+    for(int i = 0; i < nVideoTextures; i++)
+        videoTextures[i]->Release();
+    nVideoTextures = 0;
     if(shader)
         shader->Release();
 
@@ -227,6 +258,33 @@ tEntity* tShaderLoader::LoadObject(tChunkFile* f, tEntityStore* store)
 
                     unsigned param = f->GetInt();
                     f->GetPString(texName);
+
+                    // Round 44: VideoTextureSupport. Open the Bink
+                    // file as an animated texture; on any failure
+                    // fall through to the normal lookup, which binds
+                    // NULL and the round-43 transparent placeholder
+                    // keeps the material invisible instead of white.
+                    if(IsVideoTexturePath(texName) && VideoTexture_Open)
+                    {
+                        int vw = 0, vh = 0;
+                        void* handle = VideoTexture_Open(texName, &vw, &vh);
+                        if(handle && vw > 0 && vh > 0)
+                        {
+                            tTexture* vtex = new tTexture();
+                            if(vtex->Create(vw, vh, 32, 8, 0) && vtex->GetTexture()
+                               && shader->AddVideoTexture(vtex))
+                            {
+                                ((pglTexture*)vtex->GetTexture())->SetVideoTexture(handle);
+                                shader->SetTextureByName(param, texName, vtex);
+                                SHADER_DIAG("[Shader] video texture '%s' for shader '%s' %dx%d",
+                                            texName, name, vw, vh);
+                                break;
+                            }
+                            if(VideoTexture_Close)
+                                VideoTexture_Close(handle);
+                            vtex->Release();
+                        }
+                    }
 
                     // oct15/2002 amb - todo fix this
                     tTexture* tex = p3d::find<tTexture>(store, texName);
