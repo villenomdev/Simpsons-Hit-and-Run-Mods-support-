@@ -25,6 +25,10 @@
     #include <string>
     #include <errno.h>
     #include <cstdio>
+    #include <cstdarg>
+    #include <cctype>
+    #include <chrono>
+    #include <mutex>
 #endif
 #ifndef RAD_MOVIEPLAYER_USE_BINK
 
@@ -1104,5 +1108,424 @@ void radMovieService2( void )
         refRadMoviePlayer = refRadMoviePlayer->GetLinkedClassNext( );
     }
 }
+
+
+//=============================================================================
+// Round 44: VideoTextureSupport (Lucas hack). A shader TEX parameter
+// that is a VFS path to a Bink file ("/GameData/movies/l2m7_fire.rmv")
+// becomes an animated texture: decoded here with FFmpeg (this TU
+// already links it for FMV), looped by wall clock, alpha preserved
+// (yuva420p -> RGBA/BGRA). The shader loader (pure3d) and the GLES
+// texture call these through weak symbols, so no new link dependency
+// is introduced; if they are absent or Open fails, the material keeps
+// the round-43 transparent placeholder instead of a white wash.
+//
+// Performance bounds: at most 8 distinct videos open, output capped
+// at 1024x1024 power-of-two, decode only when the texture is drawn
+// and a new frame is due, at most 16 frames decoded per poll (a long
+// stall resyncs the clock instead of spiralling), one cached RGBA
+// frame per video shared by every material using the same path.
+// Audio tracks are ignored: video textures are silent.
+//=============================================================================
+#ifdef RAD_ANDROID
+namespace
+{
+
+struct VideoTexture
+{
+    std::string key;      // normalized VFS path (registry key)
+    std::string path;     // resolved filesystem path
+    AVFormatContext* fmt;
+    AVCodecContext* dec;
+    SwsContext* sws;
+    AVFrame* frame;
+    AVPacket* pkt;
+    int stream;
+    int srcW, srcH;
+    int outW, outH;
+    double fps;
+    long totalFrames;     // 0 = unknown
+    long curIndex;        // frame index currently in rgba, -1 = none
+    unsigned seq;         // increments per decoded frame
+    int refs;
+    bool started;
+    bool broken;          // reopen failed: freeze on last frame
+    bool restarted;       // EOF loop restart happened in DecodeNext
+    int64_t startMs;
+    std::vector<uint8_t> rgba;
+    int rgbaBgra;         // -1 = empty, 0 = RGBA, 1 = BGRA
+
+    VideoTexture() : fmt(NULL), dec(NULL), sws(NULL), frame(NULL),
+        pkt(NULL), stream(-1), srcW(0), srcH(0), outW(0), outH(0),
+        fps(30.0), totalFrames(0), curIndex(-1), seq(0), refs(1),
+        started(false), broken(false), restarted(false), startMs(0), rgbaBgra(-1) {}
+};
+
+std::vector<VideoTexture*> s_videoTextures;
+std::mutex s_videoMutex;
+const size_t MAX_VIDEO_TEXTURES = 8;
+int s_videoLogCount = 0;
+
+int64_t VideoNowMs()
+{
+    return (int64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void VideoLog(const char* fmt, ...)
+{
+    if(!GameLog_Recordf || s_videoLogCount >= 64)
+        return;
+    s_videoLogCount++;
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    GameLog_Recordf("Movie", "%s", buf);
+}
+
+int Pow2FloorCap(int v)
+{
+    int p = 32;
+    while(p * 2 <= v && p < 1024)
+        p *= 2;
+    return p;
+}
+
+void VideoCloseStream(VideoTexture* vt)
+{
+    if(vt->sws) { sws_freeContext(vt->sws); vt->sws = NULL; }
+    if(vt->dec) { avcodec_free_context(&vt->dec); }
+    if(vt->fmt) { avformat_close_input(&vt->fmt); }
+    vt->stream = -1;
+    vt->rgbaBgra = -1;
+}
+
+bool VideoOpenStream(VideoTexture* vt)
+{
+    // Any failure leaves the stream fully closed, never half-open:
+    // a later poll must not seek/flush/receive on a dead context.
+    if(avformat_open_input(&vt->fmt, vt->path.c_str(), NULL, NULL) < 0)
+        return false;
+    if(avformat_find_stream_info(vt->fmt, NULL) < 0)
+    {
+        VideoCloseStream(vt);
+        return false;
+    }
+    const AVCodec* codec = NULL;
+    vt->stream = av_find_best_stream(vt->fmt, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
+    if(vt->stream < 0 || !codec)
+    {
+        VideoCloseStream(vt);
+        return false;
+    }
+    AVCodecParameters* par = vt->fmt->streams[vt->stream]->codecpar;
+    vt->dec = avcodec_alloc_context3(codec);
+    if(!vt->dec)
+    {
+        VideoCloseStream(vt);
+        return false;
+    }
+    if(avcodec_parameters_to_context(vt->dec, par) < 0 ||
+       avcodec_open2(vt->dec, codec, NULL) < 0)
+    {
+        VideoCloseStream(vt);
+        return false;
+    }
+    vt->srcW = par->width;
+    vt->srcH = par->height;
+    if(vt->srcW <= 0 || vt->srcH <= 0)
+    {
+        VideoCloseStream(vt);
+        return false;
+    }
+    if(vt->outW <= 0)
+    {
+        // Lucas requires power-of-two video textures; scale down to
+        // the largest power of two that fits, capped at 1024.
+        vt->outW = Pow2FloorCap(vt->srcW);
+        vt->outH = Pow2FloorCap(vt->srcH);
+    }
+    AVRational fr = vt->fmt->streams[vt->stream]->avg_frame_rate;
+    if(fr.num <= 0 || fr.den <= 0)
+        fr = vt->fmt->streams[vt->stream]->r_frame_rate;
+    double fps = (fr.num > 0 && fr.den > 0) ? av_q2d(fr) : 30.0;
+    if(fps < 1.0 || fps > 120.0)
+        fps = 30.0;
+    vt->fps = fps;
+    int64_t nb = vt->fmt->streams[vt->stream]->nb_frames;
+    if(nb > 0)
+        vt->totalFrames = (long)nb;
+    else if(vt->fmt->duration > 0)
+        vt->totalFrames = (long)((vt->fmt->duration / (double)AV_TIME_BASE) * fps + 0.5);
+    return true;
+}
+
+bool VideoRestart(VideoTexture* vt)
+{
+    if(vt->broken)
+        return false;
+    // Learn the true frame count at the loop point: nb_frames /
+    // duration can overstate it, and chasing an unreachable desired
+    // index would decode at full speed for part of every cycle.
+    if(vt->curIndex >= 0)
+        vt->totalFrames = vt->curIndex + 1;
+    // Loop back to the first frame. Bink seeks are usually fine;
+    // reopening the file is the reliable fallback.
+    if(vt->fmt && vt->dec &&
+       av_seek_frame(vt->fmt, vt->stream, 0, AVSEEK_FLAG_BACKWARD) >= 0)
+    {
+        avcodec_flush_buffers(vt->dec);
+    }
+    else
+    {
+        VideoCloseStream(vt);
+        if(!VideoOpenStream(vt))
+        {
+            vt->broken = true;
+            VideoLog("[Movie] video texture '%s' loop reopen failed, freezing",
+                     vt->key.c_str());
+            return false;
+        }
+    }
+    vt->curIndex = -1;
+    vt->restarted = true;
+    return true;
+}
+
+// Decode the next frame into vt->frame. Returns false only on a
+// hard failure (caller keeps showing the previous frame).
+bool VideoDecodeNext(VideoTexture* vt)
+{
+    if(vt->broken || !vt->fmt || !vt->dec)
+        return false;
+    for(int guard = 0; guard < 256; guard++)
+    {
+        int r = avcodec_receive_frame(vt->dec, vt->frame);
+        if(r >= 0)
+        {
+            vt->curIndex++;
+            vt->seq++;
+            vt->rgbaBgra = -1;
+            return true;
+        }
+        if(r != AVERROR(EAGAIN) && r != AVERROR_EOF)
+            return false;
+        if(r == AVERROR_EOF)
+        {
+            // End of stream: loop. Restart resets curIndex to -1,
+            // then keep decoding so this call yields frame 0.
+            if(!VideoRestart(vt))
+                return false;
+            continue;
+        }
+        r = av_read_frame(vt->fmt, vt->pkt);
+        if(r < 0)
+        {
+            // Flush the decoder; the receive above will then either
+            // yield trailing frames or AVERROR_EOF, which loops.
+            avcodec_send_packet(vt->dec, NULL);
+            continue;
+        }
+        if(vt->pkt->stream_index == vt->stream)
+            avcodec_send_packet(vt->dec, vt->pkt);
+        av_packet_unref(vt->pkt);
+    }
+    return false;
+}
+
+bool VideoConvert(VideoTexture* vt, int bgra)
+{
+    if(vt->rgbaBgra == bgra && !vt->rgba.empty())
+        return true;
+    if(vt->sws)
+    {
+        sws_freeContext(vt->sws);
+        vt->sws = NULL;
+    }
+    vt->sws = sws_getContext(vt->srcW, vt->srcH, vt->dec->pix_fmt,
+                             vt->outW, vt->outH,
+                             bgra ? AV_PIX_FMT_BGRA : AV_PIX_FMT_RGBA,
+                             SWS_BILINEAR, NULL, NULL, NULL);
+    if(!vt->sws)
+        return false;
+    vt->rgba.resize((size_t)vt->outW * vt->outH * 4);
+    uint8_t* dst[4] = { vt->rgba.data(), NULL, NULL, NULL };
+    int dstStride[4] = { vt->outW * 4, 0, 0, 0 };
+    // Positive stride into our own buffer only; scaling straight
+    // into a negative-pitch destination crashed libswscale in
+    // round 38. The caller flips rows while copying out.
+    if(sws_scale(vt->sws, vt->frame->data, vt->frame->linesize,
+                 0, vt->srcH, dst, dstStride) <= 0)
+        return false;
+    vt->rgbaBgra = bgra;
+    return true;
+}
+
+} // namespace
+
+extern "C" void* VideoTexture_Open(const char* vfsPath, int* outW, int* outH)
+{
+    if(!vfsPath || !vfsPath[0])
+        return NULL;
+    std::string p(vfsPath);
+    for(size_t i = 0; i < p.size(); i++)
+        if(p[i] == '\\') p[i] = '/';
+    while(!p.empty() && p[0] == '/')
+        p.erase(0, 1);
+    // "/GameData/..." is the Custom Files VFS root, i.e. the files/
+    // folder the mod resolver already knows about.
+    const char* gameData = "gamedata/";
+    if(p.size() > 9)
+    {
+        bool match = true;
+        for(int i = 0; i < 9; i++)
+            if(tolower((unsigned char)p[i]) != gameData[i])
+                match = false;
+        if(match)
+            p.erase(0, 9);
+    }
+
+    // Stay inside the VFS: no parent escapes, drives or URLs.
+    if(p.empty() || p[0] == '/' ||
+       p.find("..") != std::string::npos ||
+       p.find(':') != std::string::npos)
+        return NULL;
+
+    std::lock_guard<std::mutex> lock(s_videoMutex);
+    for(size_t i = 0; i < s_videoTextures.size(); i++)
+    {
+        if(s_videoTextures[i]->key == p)
+        {
+            s_videoTextures[i]->refs++;
+            if(outW) *outW = s_videoTextures[i]->outW;
+            if(outH) *outH = s_videoTextures[i]->outH;
+            return s_videoTextures[i];
+        }
+    }
+    if(s_videoTextures.size() >= MAX_VIDEO_TEXTURES)
+    {
+        VideoLog("[Movie] video texture '%s' refused: %u already open",
+                 p.c_str(), (unsigned)s_videoTextures.size());
+        return NULL;
+    }
+
+    VideoTexture* vt = new VideoTexture();
+    vt->key = p;
+    vt->path = RadMakeAbsoluteGamePath(p.c_str());
+    vt->frame = av_frame_alloc();
+    vt->pkt = av_packet_alloc();
+    if(vt->path.empty() || !vt->frame || !vt->pkt || !VideoOpenStream(vt))
+    {
+        VideoLog("[Movie] video texture '%s' failed to open (resolved='%s')",
+                 p.c_str(), vt->path.c_str());
+        VideoCloseStream(vt);
+        if(vt->frame) av_frame_free(&vt->frame);
+        if(vt->pkt) av_packet_free(&vt->pkt);
+        delete vt;
+        return NULL;
+    }
+    s_videoTextures.push_back(vt);
+    if(outW) *outW = vt->outW;
+    if(outH) *outH = vt->outH;
+    VideoLog("[Movie] video texture '%s' -> '%s' %dx%d -> %dx%d fps=%.2f frames=%ld",
+             p.c_str(), vt->path.c_str(), vt->srcW, vt->srcH,
+             vt->outW, vt->outH, vt->fps, vt->totalFrames);
+    return vt;
+}
+
+// Advance by wall clock and, if the current frame is newer than
+// *seqInOut, copy it to dst (dstStride may be negative for the
+// bottom-up pglTexture storage; the copy is row-wise memcpy, never
+// sws_scale). Returns 1 when a frame was copied.
+extern "C" int VideoTexture_Poll(void* handle, unsigned char* dst,
+                                 int dstStride, int bgra,
+                                 unsigned* seqInOut)
+{
+    if(!handle || !dst || !seqInOut)
+        return 0;
+    std::lock_guard<std::mutex> lock(s_videoMutex);
+    VideoTexture* vt = (VideoTexture*)handle;
+    if(vt->broken && vt->seq == *seqInOut)
+        return 0;
+    int64_t now = VideoNowMs();
+    if(!vt->started)
+    {
+        vt->started = true;
+        vt->startMs = now;
+        if(vt->curIndex < 0 && !VideoDecodeNext(vt))
+            return 0;
+    }
+    int64_t elapsed = now - vt->startMs;
+    if(elapsed < 0)
+        elapsed = 0;
+    long desired = (long)(elapsed * vt->fps / 1000.0);
+    if(vt->totalFrames > 0)
+        desired %= vt->totalFrames;
+    if(desired < vt->curIndex)
+    {
+        if(!VideoRestart(vt))
+            return 0;
+    }
+    int steps = 0;
+    while(vt->curIndex < desired && steps < 16)
+    {
+        if(!VideoDecodeNext(vt))
+            break;
+        steps++;
+        if(vt->restarted)
+        {
+            // Looped during this poll: resync the clock to the
+            // frame we have instead of chasing the pre-loop target.
+            vt->restarted = false;
+            vt->startMs = now - (int64_t)(vt->curIndex * 1000.0 / vt->fps);
+            break;
+        }
+    }
+    if(vt->curIndex < desired)
+    {
+        // Fell far behind (stall, pause, off-screen): resync the
+        // clock to the frame we have instead of decoding a burst.
+        vt->startMs = now - (int64_t)(vt->curIndex * 1000.0 / vt->fps);
+    }
+    if(vt->curIndex < 0 || vt->seq == *seqInOut)
+        return 0;
+    if(!VideoConvert(vt, bgra))
+        return 0;
+    const unsigned char* src = vt->rgba.data();
+    int rowBytes = vt->outW * 4;
+    for(int y = 0; y < vt->outH; y++)
+        memcpy(dst + (ptrdiff_t)y * dstStride, src + (size_t)y * rowBytes, rowBytes);
+    *seqInOut = vt->seq;
+    return 1;
+}
+
+extern "C" void VideoTexture_Close(void* handle)
+{
+    if(!handle)
+        return;
+    std::lock_guard<std::mutex> lock(s_videoMutex);
+    VideoTexture* vt = (VideoTexture*)handle;
+    if(--vt->refs > 0)
+        return;
+    for(size_t i = 0; i < s_videoTextures.size(); i++)
+    {
+        if(s_videoTextures[i] == vt)
+        {
+            s_videoTextures.erase(s_videoTextures.begin() + i);
+            break;
+        }
+    }
+    VideoCloseStream(vt);
+    if(vt->frame) av_frame_free(&vt->frame);
+    if(vt->pkt) av_packet_free(&vt->pkt);
+    delete vt;
+}
+#else
+extern "C" void* VideoTexture_Open(const char*, int*, int*) { return NULL; }
+extern "C" int VideoTexture_Poll(void*, unsigned char*, int, int, unsigned*) { return 0; }
+extern "C" void VideoTexture_Close(void*) {}
+#endif // RAD_ANDROID
 
 #endif // ! RAD_MOVIEPLAYER_USE_BINK
