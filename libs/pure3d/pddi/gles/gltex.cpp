@@ -95,6 +95,10 @@ void pglTexture::SetGLState(unsigned int textureUnit)
     {
         contextID = context->contextID;
         gltexture = 0;
+        // Round 32 hardening: the GL object died with the old context;
+        // without this, valid stayed true and texture 0 was bound
+        // forever (black/incomplete, distinct from the white-map bug).
+        valid = false;
     }
 
     MICROPROFILE_SCOPEI("PDDI", "pglTexture::SetGLState", MP_RED);
