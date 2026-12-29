@@ -15,6 +15,11 @@
 #include <constants/chunkids.hpp>
 #include <constants/srrchunks.h> // For SetChunk.
 
+// Round 42: upload log has only the pddi ptr; correlate it to the
+// chunk name/format so white uploads can be identified.
+extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
+static int s_texLoadDiag = 0;
+
 tTexture::tTexture() : texture(NULL)
 {
 }
@@ -219,6 +224,14 @@ tTexture* tTextureLoader::LoadTexture(tChunkFile* f)
     {
         texture->SetName(name);
         texture->SetPriority(priority);
+        if(GameLog_Recordf && s_texLoadDiag < 6000)
+        {
+            s_texLoadDiag++;
+            GameLog_Recordf("Shader",
+                "[Shader] tex load name='%s' ptr=%p %dx%d bpp=%d alphaDepth=%d mips=%d type=%d",
+                name, (void*)texture->GetTexture(), width, height, bpp,
+                alphaDepth, numMipMaps, (int)textureType);
+        }
     }
     return texture;
 }
