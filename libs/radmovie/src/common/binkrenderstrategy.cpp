@@ -146,8 +146,13 @@ void radMovieRenderStrategyBink::UnlockDestination( void )
 void radMovieRenderStrategyBink::ChangeParameters( unsigned int width, unsigned int height )
 {
     rAssert( width > 0 && height > 0 );
-    rAssert( width <= ( unsigned int ) p3d::display->GetWidth( ) );
-    rAssert( height <= ( unsigned int ) p3d::display->GetHeight( ) );
+    // Round 37: hard guard, not assert (release strips asserts).
+    // m_pTile has RMV_MAX_NUM_TILES entries; a 1280x720 mod movie
+    // computed 2 tiles against a 1-tile array and corrupted the
+    // heap (build 134 SIGABRT). Clamp to what the tiles can hold;
+    // the FFmpeg player downscales to match.
+    if( width > RMV_TEXTURE_MAX_TEX_DIM ) width = RMV_TEXTURE_MAX_TEX_DIM;
+    if( height > RMV_TEXTURE_MAX_TEX_DIM ) height = RMV_TEXTURE_MAX_TEX_DIM;
 
     //
     // Only allocate things if the width or height has changed
@@ -175,10 +180,12 @@ void radMovieRenderStrategyBink::ChangeParameters( unsigned int width, unsigned 
 
         // How many tiles will this movie require?
 
-        unsigned int horizontalTiles = ( width / RMV_TEXTURE_MAX_TEX_DIM ) + 1;
-        unsigned int verticalTiles = ( height / RMV_TEXTURE_MAX_TEX_DIM ) + 1;
+        // Round 37: ceil division. The old (dim/MAX)+1 made an
+        // exactly-1024-wide movie claim 2 tiles and write m_pTile[1].
+        unsigned int horizontalTiles = ( width + RMV_TEXTURE_MAX_TEX_DIM - 1 ) / RMV_TEXTURE_MAX_TEX_DIM;
+        unsigned int verticalTiles = ( height + RMV_TEXTURE_MAX_TEX_DIM - 1 ) / RMV_TEXTURE_MAX_TEX_DIM;
         m_NumTiles = horizontalTiles * verticalTiles;
-        rAssert( m_NumTiles <= RMV_MAX_NUM_TILES );
+        if( m_NumTiles > RMV_MAX_NUM_TILES ) m_NumTiles = RMV_MAX_NUM_TILES;
 
         // Create the required number of textures and fill in tile info
 
@@ -186,7 +193,7 @@ void radMovieRenderStrategyBink::ChangeParameters( unsigned int width, unsigned 
 
         for( unsigned int y = 0; y < verticalTiles; y++ )
         {
-            for( unsigned int x = 0; x < horizontalTiles; x++ )
+            for( unsigned int x = 0; x < horizontalTiles && tileIndex < RMV_MAX_NUM_TILES; x++ )
             {
                 if( m_pTile[ tileIndex ].m_pTexture != NULL )
                 {
@@ -219,7 +226,7 @@ void radMovieRenderStrategyBink::ChangeParameters( unsigned int width, unsigned 
                 
                 if( ( x + 1 ) * RMV_TEXTURE_MAX_TEX_DIM > m_MovieWidth )
                 {
-                    m_pTile[ tileIndex ].m_Width = m_MovieWidth % RMV_TEXTURE_MAX_TEX_DIM;
+                    m_pTile[ tileIndex ].m_Width = m_MovieWidth - x * RMV_TEXTURE_MAX_TEX_DIM;
                 }
                 else
                 {
@@ -228,7 +235,7 @@ void radMovieRenderStrategyBink::ChangeParameters( unsigned int width, unsigned 
 
                 if( ( y + 1 ) * RMV_TEXTURE_MAX_TEX_DIM > m_MovieHeight )
                 {
-                    m_pTile[ tileIndex ].m_Height = m_MovieHeight % RMV_TEXTURE_MAX_TEX_DIM;
+                    m_pTile[ tileIndex ].m_Height = m_MovieHeight - y * RMV_TEXTURE_MAX_TEX_DIM;
                 }
                 else
                 {

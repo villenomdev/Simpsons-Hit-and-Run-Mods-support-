@@ -137,7 +137,9 @@ radMoviePlayer::radMoviePlayer( void )
     m_DefaultFrameDurationMs( 33 ),   // ~30fps fallback
     m_ClockSynced(false),
     m_ClockOffsetMs(0),
-    m_RenderedFirstEarly(false)
+    m_RenderedFirstEarly(false),
+    m_OutputWidth(0),
+    m_OutputHeight(0)
 {
     radTimeCreateStopwatch( &m_refIRadStopwatch, radTimeUnit_Millisecond, GetThisAllocator( ) );
 }
@@ -522,13 +524,38 @@ void radMoviePlayer::Load( const char * pVideoFileName, unsigned int audioTrackI
         }
     }
 
+    // Round 37: the render strategy has ONE 1024x1024 tile
+    // (RMV_MAX_NUM_TILES=1, RMV_TEXTURE_MAX_TEX_DIM=1024). Vanilla
+    // movies fit, but mod FMV can be 1280x720 (Some Law intro):
+    // ChangeParameters then computed 2 tiles and wrote past
+    // m_pTile[1], and sws_scale wrote 1280-wide rows into a
+    // 1024-wide tile -- heap corruption, SIGABRT right after
+    // "[Movie] open ok" on build 134. Downscale decoded output to
+    // fit the tile, preserving aspect; display scaling stretches
+    // it back to full screen in Render().
+    m_OutputWidth = pVideoParams->width;
+    m_OutputHeight = pVideoParams->height;
+    if( m_OutputWidth > 1024 || m_OutputHeight > 1024 )
+    {
+        double scale = 1024.0 / m_OutputWidth;
+        double scaleY = 1024.0 / m_OutputHeight;
+        if( scaleY < scale ) scale = scaleY;
+        m_OutputWidth = (int)( m_OutputWidth * scale ) & ~1;
+        m_OutputHeight = (int)( m_OutputHeight * scale ) & ~1;
+        if( m_OutputWidth < 2 ) m_OutputWidth = 2;
+        if( m_OutputHeight < 2 ) m_OutputHeight = 2;
+    }
+#ifdef RAD_ANDROID
+    if(GameLog_Recordf) GameLog_Recordf("Movie", "[Movie] size %dx%d -> output %dx%d", pVideoParams->width, pVideoParams->height, m_OutputWidth, m_OutputHeight);
+#endif
+
 #ifndef RAD_VITAGL
     m_pSwsCtx = sws_getContext(
         pVideoParams->width,
         pVideoParams->height,
         m_pVideoCtx->pix_fmt,
-        pVideoParams->width,
-        pVideoParams->height,
+        m_OutputWidth,
+        m_OutputHeight,
         AV_PIX_FMT_BGRA,
         SWS_BILINEAR,
         NULL, NULL, NULL
@@ -581,7 +608,7 @@ void radMoviePlayer::Load( const char * pVideoFileName, unsigned int audioTrackI
     alGenSources( 1, &m_AudioSource );
     alSourcei( m_AudioSource, AL_SOURCE_RELATIVE, AL_TRUE );
 
-    m_refIRadMovieRenderStrategy->ChangeParameters( pVideoParams->width, pVideoParams->height );
+    m_refIRadMovieRenderStrategy->ChangeParameters( m_OutputWidth, m_OutputHeight );
 
     SetState( IRadMoviePlayer2::ReadyToPlay );
 
@@ -717,8 +744,8 @@ bool radMoviePlayer::GetVideoFrameInfo( VideoFrameInfo * frameInfo)
         // END NEW LINES FOR ANDROID
 
 
-        ( * frameInfo ).Width = m_pVideoFrame->width;
-        ( * frameInfo ).Height = m_pVideoFrame->height;
+        ( * frameInfo ).Width = m_OutputWidth > 0 ? m_OutputWidth : m_pVideoFrame->width;
+        ( * frameInfo ).Height = m_OutputHeight > 0 ? m_OutputHeight : m_pVideoFrame->height;
         return true;
     }
     else
@@ -804,7 +831,12 @@ void radMoviePlayer::Service( void ) {
 
                             // If one of these copies fail, we'll have to skip this frame
                             // and not iterate the loop
-                            if (sws_scale(m_pSwsCtx,
+                            // Round 37: never scale into a destination
+                            // smaller than the capped output frame.
+                            if (dest.m_pDest && dest.m_Width >= (unsigned int)m_OutputWidth &&
+                                dest.m_Height >= (unsigned int)m_OutputHeight &&
+                                dest.m_DestPitch >= m_OutputWidth * 4 &&
+                                sws_scale(m_pSwsCtx,
                                           m_pVideoFrame->data, m_pVideoFrame->linesize,
                                           dest.m_SrcPosY, m_pVideoFrame->height - dest.m_SrcPosY,
                                           &pDest, &dest.m_DestPitch) >= 0)

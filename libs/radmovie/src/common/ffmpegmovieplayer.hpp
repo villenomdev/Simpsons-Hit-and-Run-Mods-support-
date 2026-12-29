@@ -144,6 +144,10 @@ class radMoviePlayer
         unsigned int m_ClockOffsetMs;
         // opcional (si lo haces como miembro, mejor que static):
         bool m_RenderedFirstEarly;
+        // Round 37: decoded output size, capped to the single
+        // 1024x1024 render-strategy tile (see Load).
+        int m_OutputWidth;
+        int m_OutputHeight;
 };
 
 #endif // ! RAD_MOVIEPLAYER_USE_BINK
