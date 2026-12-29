@@ -45,6 +45,7 @@
 #include <presentation/gui/ingame/guiscreenmissionload.h>
 #include <presentation/mouthflapper.h>
 #include <presentation/fmvplayer/fmvplayer.h>
+#include <debug/gamelog.h>
 
 #include <camera/supercammanager.h>
 #include <camera/supercamcentral.h>
@@ -111,6 +112,10 @@ const int MAX_DIALOG_LINES = 64;
 // Return:      PresentationManager
 //
 //=============================================================================
+// Round 39: fade-gate fail-safe counters (see Update).
+static unsigned int s_fadeWaitMs = 0;
+static unsigned int s_fadeWaitFrames = 0;
+
 PresentationManager* PresentationManager::CreateInstance()
 {
 MEMTRACK_PUSH_GROUP( "PresentationManager" );
@@ -443,6 +448,9 @@ void PresentationManager::PlayFMV( const char* FileName,
         pLayer->AddGuts( mOverlay );
     }
     mWaitingOnFade = true;
+    s_fadeWaitMs = 0;
+    s_fadeWaitFrames = 0;
+    GameLog_Recordf( "Movie", "[Movie] PlayFMV queued file='%s' current=%p fifo=%u/%u alpha=%.3f", FileName, (void*)mpCurrent, mFIFOBegin, mFIFOEnd, mOverlay ? mOverlay->GetAlpha() : -1.0f );
     FMVEvent* pEvent = 0;
     GetPresentationManager()->QueueFMV( &pEvent, this );
 #ifdef RAD_XBOX
@@ -685,11 +693,23 @@ void PresentationManager::Update( unsigned int elapsedTime )
 
     if( mWaitingOnFade )
     {
-        //if( mOverlay->GetAlpha() == 0.0f )// ORIGINAL LINE (PROBLEM ANDROID 64 bits )
-        if( mOverlay->GetAlpha() <= 0.001f )// NEW LINE FOR ANDROID 
+        // Round 39: fail-safe. The fade gate had no bound: if overlay
+        // alpha never reaches 0 (elapsed stuck at 0, overlay state
+        // poisoned), the queued FMV never dequeues and the game sits
+        // on black forever. Normal fade is 0.5s; force-clear after
+        // 1s or 120 frames and log which path fired.
+        s_fadeWaitMs += elapsedTime;
+        s_fadeWaitFrames++;
+        if( mOverlay->GetAlpha() <= 0.001f )
         {
             // get one extra frame of full black.
             mWaitingOnFade = false;
+            GameLog_Recordf( "Movie", "[Movie] fade cleared ms=%u frames=%u", s_fadeWaitMs, s_fadeWaitFrames );
+        }
+        else if( s_fadeWaitMs >= 1000 || s_fadeWaitFrames >= 120 )
+        {
+            mWaitingOnFade = false;
+            GameLog_Recordf( "Movie", "[Movie] fade timeout ms=%u frames=%u alpha=%.3f; dequeuing anyway", s_fadeWaitMs, s_fadeWaitFrames, mOverlay->GetAlpha() );
         }
         return;
     }
@@ -706,6 +726,7 @@ void PresentationManager::Update( unsigned int elapsedTime )
             mpPlayerDrawable->SetPlayer( mpCurrent->GetPlayer() );
             mpPlayerDrawable->SetRenderLayer( mpCurrent->GetRenderLayer() );
 
+            GameLog_Recordf( "Movie", "[Movie] dequeue start file='%s'", mpCurrent->fileName );
             mpCurrent->Start();
             mWaitingOnFade = false;
         }
