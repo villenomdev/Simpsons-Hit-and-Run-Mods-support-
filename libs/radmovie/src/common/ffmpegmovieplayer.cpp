@@ -220,6 +220,13 @@ bool radMoviePlayer::Render( void )
 #include <SDL_system.h>
 #include <string>
 
+// Round 35: FMV was the one asset path bypassing mod resolution.
+// Weak symbols avoid a hard radmovie->radcore link dependency; when
+// present they implement launcher order: occluded, mod, vanilla.
+extern bool __attribute__((weak)) radSdlDriveIsOccluded(const char* rawFileName);
+extern bool __attribute__((weak)) radSdlDriveFindModFile(const char* rawFileName, char* outPath, size_t outSize);
+extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
+
 static std::string RadMakeAbsoluteGamePath(const char* path)
 {
     if (!path || !path[0]) return {};
@@ -262,6 +269,13 @@ static std::string RadMakeAbsoluteGamePath(const char* path)
 #include <string>
 #include <unistd.h>
 
+// Round 35: FMV was the one asset path bypassing mod resolution.
+// Weak symbols avoid a hard radmovie->radcore link dependency; when
+// present they implement launcher order: occluded, mod, vanilla.
+extern bool __attribute__((weak)) radSdlDriveIsOccluded(const char* rawFileName);
+extern bool __attribute__((weak)) radSdlDriveFindModFile(const char* rawFileName, char* outPath, size_t outSize);
+extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
+
 static std::string RadMakeAbsoluteGamePath(const char* path)
 {
     if (!path || !path[0]) return {};
@@ -275,6 +289,21 @@ static std::string RadMakeAbsoluteGamePath(const char* path)
     while (!p.empty() && p[0] == '/')
     {
         p.erase(0, 1);
+    }
+
+    if(radSdlDriveIsOccluded && radSdlDriveIsOccluded(p.c_str()))
+    {
+        if(GameLog_Recordf) GameLog_Recordf("Movie", "[Movie] occluded '%s'", p.c_str());
+        return {};
+    }
+    if(radSdlDriveFindModFile)
+    {
+        char modPath[1024];
+        if(radSdlDriveFindModFile(p.c_str(), modPath, sizeof(modPath)) && modPath[0])
+        {
+            if(GameLog_Recordf) GameLog_Recordf("Movie", "[Movie] mod file '%s' -> '%s'", p.c_str(), modPath);
+            return std::string(modPath);
+        }
     }
 
     // 1. Check in primary public folder: /storage/emulated/0/Simpsons Hit and Run/files/
@@ -449,12 +478,18 @@ void radMoviePlayer::Load( const char * pVideoFileName, unsigned int audioTrackI
 
     m_pFormatCtx = avformat_alloc_context();
 
-    FILE* f = fopen( moviePath, "rb" );
+    FILE* f = moviePath[0] ? fopen( moviePath, "rb" ) : NULL;
     if( !f )
     {
+#ifdef RAD_ANDROID
+        if(GameLog_Recordf) GameLog_Recordf("Movie", "[Movie] open failed '%s' resolved='%s'", pVideoFileName, moviePath);
+#endif
         SetState( IRadMoviePlayer2::NoData );
         return;
     }
+#ifdef RAD_ANDROID
+    if(GameLog_Recordf) GameLog_Recordf("Movie", "[Movie] open ok '%s' resolved='%s'", pVideoFileName, moviePath);
+#endif
     fclose( f );
 
     AV_CHK( avformat_open_input( &m_pFormatCtx, moviePath, NULL, NULL ) );
