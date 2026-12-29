@@ -19,6 +19,43 @@ extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const cha
 static int s_nullTexDiag = 0;
 static unsigned long s_nullSeenMat[4096]; // round 42: dedup by mat ptr, uid churns
 
+// Round 43: a translucent material whose texture is missing must
+// not fall back to the colour program. Video textures
+// (VideoTextureSupport, e.g. /GameData/movies/l2m7_smoke.rmv on a
+// level-sized glowbox) resolve to NULL here, and colour-program
+// rendering turned that box into an opaque white wash over the
+// whole map while dynamic props drawn later stayed visible.
+// Bind a shared transparent-black texel instead: the material is
+// invisible until/unless late binding supplies the real texture
+// (SetTexture releases this placeholder when it replaces it).
+static pglTexture* s_transparentTex = NULL;
+static pglTexture* TransparentTexture(pglContext* context)
+{
+    if(!s_transparentTex && context)
+    {
+        pglTexture* tex = new pglTexture(context);
+        if(tex->Create(1, 1, 32, 8, 0, PDDI_TEXTYPE_RGB))
+        {
+            tex->AddRef();
+            pddiLockInfo* lock = tex->Lock(0);
+            if(lock && lock->bits)
+            {
+                lock->bits[0] = 0;
+                lock->bits[1] = 0;
+                lock->bits[2] = 0;
+                lock->bits[3] = 0;
+            }
+            tex->Unlock(0);
+            s_transparentTex = tex;
+        }
+        else
+        {
+            delete tex;
+        }
+    }
+    return s_transparentTex;
+}
+
 pddiShadeColourTable pglMat::colourTable[] = 
 {
     {PDDI_SP_AMBIENT  , SHADE_COLOUR(&pglMat::SetAmbient)},
@@ -311,6 +348,16 @@ void pglMat::SetDevPass(unsigned pass)
             s_nullTexDiag++;
             GameLog_Recordf("Shader", "[Shader] SetDevPass NULL texture mat=%p uid=%u alphaTest=%d lit=%d",
                             (void*)this, uid, texEnv[i].alphaTest ? 1 : 0, texEnv[i].lit ? 1 : 0);
+        }
+    }
+
+    if(!texEnv[i].texture && texEnv[i].alphaBlendMode != PDDI_BLEND_NONE)
+    {
+        pglTexture* transparent = TransparentTexture(context);
+        if(transparent)
+        {
+            texEnv[i].texture = transparent;
+            texEnv[i].texture->AddRef();
         }
     }
 
