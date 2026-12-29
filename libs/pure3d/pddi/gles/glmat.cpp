@@ -308,6 +308,10 @@ void pglMat::SetShininess(float power)
 
 void pglMat::SetBlendMode(int mode) 
 {
+    // Round 46: alphaBlendTable has 8 entries; authored BLMD=8
+    // (PDDI_BLEND_DESTALPHA) indexed it out of bounds.
+    if(mode < 0) mode = 0;
+    if(mode > 7) mode = 7;
     texEnv[pass].alphaBlendMode = (pddiBlendMode)mode;
 }
 
@@ -368,6 +372,26 @@ void pglMat::SetDevPass(unsigned pass)
         }
     }
 
+    // Round 46: placeholder texel was frozen at first bind, but
+    // blend mode is mutable; white texel under ADD or black under
+    // MODULATE re-creates the round-43 black/white wash. Re-evaluate.
+    if(texEnv[i].texture
+       && (texEnv[i].texture == s_transparentTex[0]
+           || texEnv[i].texture == s_transparentTex[1]))
+    {
+        bool modulate = texEnv[i].alphaBlendMode == PDDI_BLEND_MODULATE
+                     || texEnv[i].alphaBlendMode == PDDI_BLEND_MODULATE2;
+        pglTexture* want = (texEnv[i].textureExpected
+                            && texEnv[i].alphaBlendMode != PDDI_BLEND_NONE)
+            ? TransparentTexture(context, modulate) : NULL;
+        if(texEnv[i].texture != want)
+        {
+            texEnv[i].texture->Release();
+            texEnv[i].texture = want;
+            if(want) want->AddRef();
+        }
+    }
+
     if(!texEnv[i].texture && texEnv[i].textureExpected && texEnv[i].alphaBlendMode != PDDI_BLEND_NONE)
     {
         bool modulate = texEnv[i].alphaBlendMode == PDDI_BLEND_MODULATE
@@ -419,24 +443,18 @@ void pglMat::SetDevPass(unsigned pass)
         glBlendFunc(alphaBlendTable[texEnv[i].alphaBlendMode][1],alphaBlendTable[texEnv[i].alphaBlendMode][2]);
     }
 
-    // Round 45: video-texture sheets (m7 smoke) lie coplanar with
-    // the terrain and overlap themselves; with depth-write on they
-    // z-fight (textured/grey flicker as the camera moves). No depth
-    // write + polygon offset breaks coplanar ties; depth test stays
-    // on so buildings still occlude the fire ring. Restore the
-    // entity-level ZWrite state for every other material.
+    // Rounds 45/46: video-texture sheets must not write depth
+    // (self-overlap rejection / terrain rejection). Round 46
+    // moves them to the translucent pass via authored shader
+    // translucency, so polygon offset is no longer needed and
+    // only bled the veil/fire over nearer props at grazing
+    // angles. Depth test stays on; restore entity ZWrite else.
+    glDisable(GL_POLYGON_OFFSET_FILL);
     if(texEnv[i].alphaBlendMode != PDDI_BLEND_NONE
        && texEnv[i].texture && texEnv[i].texture->IsVideoTexture())
-    {
         glDepthMask(GL_FALSE);
-        glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(-2.0f, -2.0f);
-    }
     else
-    {
-        glDisable(GL_POLYGON_OFFSET_FILL);
         glDepthMask(context->GetZWrite() ? GL_TRUE : GL_FALSE);
-    }
 
     if( texEnv[i].twoSided || context->GetCullMode() == PDDI_CULL_NONE )
     {
