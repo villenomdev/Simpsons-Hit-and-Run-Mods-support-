@@ -69,6 +69,7 @@ const unsigned PDDI_SP_TWOSIDED   = PDDI_FOURCC('2','S','I','D');
 
 const unsigned PDDI_SP_SHADOWTEXTURE = PDDI_FOURCC('S','H','T','X');  // Depth map from light view for shadows
 const unsigned PDDI_SP_SHADOWCOLOUR  = PDDI_FOURCC('S','H','C','L');  // modulate colour for shadowed area 
+const unsigned PDDI_SP_TEXTUREEXPECTED = PDDI_FOURCC('T','E','X','P'); // round 45: named texture expected but unresolved (int)
 
 // "particle" shader properties
 const unsigned PDDI_SP_POINTSPRITESCALEENABLE = PDDI_FOURCC('P','S','C','E');  // int 
