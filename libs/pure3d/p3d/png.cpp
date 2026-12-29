@@ -220,6 +220,7 @@ void LoadPNG8(png_structp pPNG, png_infop pngInfo, tImageHandler::Builder* build
     png_get_PLTE(pPNG, pngInfo, &srcPalette, &numPalette);
     
     pddiColour dstPalette[256];
+    memset(dstPalette, 0, sizeof(pddiColour)*256); // round 41: LoadPNG4 already did this
     for (int i=0; i<numPalette; i++)
     {
         dstPalette[i] = pddiColour(srcPalette[i].red, srcPalette[i].green, srcPalette[i].blue, 255);
