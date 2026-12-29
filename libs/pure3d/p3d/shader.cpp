@@ -46,14 +46,14 @@ static bool AcceptUsableTexture(IRefCount* obj, void*)
     return tex && tex->GetTexture() != NULL;
 }
 
-tShader::tShader() : nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
+tShader::tShader() : mTranslucent(false), nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
 {
     shader = p3d::device->NewShader("simple");
     shader->AddRef();
 }
 
 tShader::tShader(const char* shaderName, char* definition)
-    : nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
+    : mTranslucent(false), nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
 {
     shader = p3d::device->NewShader(shaderName, definition);
     shader->AddRef();
@@ -69,7 +69,11 @@ void tShader::SetTextureByName(unsigned paramName, const char* texName, tTexture
     // resolve, so GLES can hide only those (missing video texture
     // glowbox) and leave legitimately untextured translucent prims
     // (blob shadows, fades, headlight glow) on the colour program.
-    shader->SetInt(PDDI_SP_TEXTUREEXPECTED, (!bound && texName && texName[0]) ? 1 : 0);
+    // Round 46: only BASETEX drives the placeholder; a resolved
+    // REFLMAP must not clear a missing base texture (white wash
+    // returns) nor a missing REFLMAP arm it.
+    if(paramName == PDDI_SP_BASETEX)
+        shader->SetInt(PDDI_SP_TEXTUREEXPECTED, (!bound && texName && texName[0]) ? 1 : 0);
     // Round 35: record only misses. Round 34 revalidated every bound
     // texture and swapped duplicates based on current-section state;
     // build 132 showed that churn (76 swaps) and manufactured NULLs,
@@ -103,7 +107,8 @@ void tShader::ResolvePendingTextures(void) const
         {
             SHADER_DIAG("[Shader] late-bound texture '%s'", pendingTextures[i].name);
             shader->SetTexture(pendingTextures[i].param, (pddiTexture*)current);
-            shader->SetInt(PDDI_SP_TEXTUREEXPECTED, 0); // round 45
+            if(pendingTextures[i].param == PDDI_SP_BASETEX)
+                shader->SetInt(PDDI_SP_TEXTUREEXPECTED, 0); // rounds 45/46
             pendingTextures[i].bound = current;
         }
     }
