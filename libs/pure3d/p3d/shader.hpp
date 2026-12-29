@@ -49,6 +49,10 @@ private:
     {
         unsigned param;
         char     name[128];
+        // Round 34: bound pddi texture at last validation. Kept for
+        // pointer comparison only; never dereferenced, so a texture
+        // freed by a section dump cannot be called through.
+        void*    bound;
     };
     static const int MAX_PENDING_TEXTURES = 4;
     mutable PendingTexture pendingTextures[MAX_PENDING_TEXTURES];
