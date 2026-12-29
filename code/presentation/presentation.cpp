@@ -1346,6 +1346,8 @@ void PresentationOverlay::Display( void )
     overlayShader->SetInt( PDDI_SP_ISLIT, 0 );
     overlayShader->SetInt( PDDI_SP_SHADEMODE, PDDI_SHADE_FLAT );
     overlayShader->SetInt( PDDI_SP_TWOSIDED, 1  );
+    overlayShader->SetTexture( PDDI_SP_BASETEX, 0 ); // round 46 shared-shader hygiene
+    overlayShader->SetInt( PDDI_SP_TEXTUREEXPECTED, 0 );
 
     overlay = p3d::pddi->BeginPrims( overlayShader, PDDI_PRIM_TRISTRIP, PDDI_V_C, 4 );
 
