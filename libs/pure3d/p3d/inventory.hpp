@@ -44,6 +44,12 @@ public:
     #include "p3d/inventoryiterator.inl"
 
     virtual IRefCount* Find(radLoadInventory::SafeCastBase& c, const tUID uid);
+    // Search every section, ignoring currentSectionOnly/sectionPath.
+    // Load-time reference resolution must not depend on mutable global
+    // inventory state selected by unrelated main-thread code while a
+    // file is parsing (round 32: zone shaders referencing TERRA textures
+    // bound NULL and terrain/buildings rendered white).
+    IRefCount* FindAllSections(radLoadInventory::SafeCastBase& c, const tUID uid);
 
     bool TestCollision(tEntity* obj);
     virtual void Remove(IRefCount* obj);

@@ -19,11 +19,20 @@ public:
     tShader();
     tShader(const char* shaderName, char* definition = NULL);
 
-    pddiShader* GetShader(void) const { return shader; }
+    // Round 32: resolves any texture that was missing at load time
+    // before handing the shader out (late binding, see below).
+    pddiShader* GetShader(void) const;
 
     const char* GetType(void) const {return shader->GetType();} 
 
     void  SetTexture(unsigned paramName, tTexture* v) {shader->SetTexture(paramName, v ? v->GetTexture() : NULL);}
+    // Round 32 late binding: if v is NULL (or has no pddi texture yet)
+    // remember the texture name and retry resolution in GetShader()
+    // instead of binding NULL forever. Zone files reference most of
+    // their textures from the TERRA bank in another inventory section;
+    // a one-shot miss at parse time rendered terrain/buildings white
+    // for the whole mission with no way to recover.
+    void  SetTextureByName(unsigned paramName, const char* texName, tTexture* v);
     void  SetInt(unsigned paramName, int v) {shader->SetInt(paramName, v);}
     void  SetFloat(unsigned paramName, float v) {shader->SetFloat(paramName, v);}
     void  SetColour(unsigned paramName, pddiColour v) {shader->SetColour(paramName, v);}
@@ -34,6 +43,18 @@ public:
 protected:
     ~tShader();
     pddiShader* shader;
+
+private:
+    struct PendingTexture
+    {
+        unsigned param;
+        char     name[128];
+    };
+    static const int MAX_PENDING_TEXTURES = 4;
+    mutable PendingTexture pendingTextures[MAX_PENDING_TEXTURES];
+    mutable int            nPendingTextures;
+    mutable unsigned       pendingRetryCounter;
+    void ResolvePendingTextures(void) const;
 
 };
 

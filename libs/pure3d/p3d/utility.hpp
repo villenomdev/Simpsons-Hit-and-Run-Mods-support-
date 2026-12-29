@@ -112,7 +112,14 @@ namespace p3d
                 // other than the main p3d one. This case arises when we're loading,
                 // but not usually, if someone does a find during their game thread.
                 //
-                obj = (T*)mainInventory->Find(foo, name.GetUID() );
+                // Round 32: this branch is load-time reference resolution
+                // (temp store of the file being parsed missed). Search all
+                // sections unconditionally; do not let currentSectionOnly /
+                // sectionPath state selected by unrelated code decide
+                // whether e.g. a zone shader finds its TERRA texture.
+                tInventory* inv = dynamic_cast<tInventory*>(mainInventory);
+                obj = (T*)(inv ? inv->FindAllSections(foo, name.GetUID())
+                               : mainInventory->Find(foo, name.GetUID()));
             }
 #ifdef RAD_DEBUG
             if(obj == NULL)
@@ -137,6 +144,19 @@ namespace p3d
     template <class T> inline T* find(const char* name)
     {
         return find<T>(tPlatform::GetPlatform()->GetActiveContext()->GetInventory(), name);
+    }
+
+    // Round 32: all-section find ignoring currentSectionOnly/sectionPath,
+    // for reference resolution that must not depend on global state
+    // (shader late binding).
+    template <class T> inline T* findAllSections(const char* name)
+    {
+        tName tname = name;
+        if( tname.GetUID() == tName::MakeUID("") || tname.GetUID() == tName::MakeUID("NO_NAME_TEXT") )
+            return NULL;
+        radLoadInventory::SafeCast<T> foo;
+        return (T*)tPlatform::GetPlatform()->GetActiveContext()->GetInventory()
+                    ->FindAllSections(foo, tname.GetUID());
     }
 
     template <class T> inline T* find(const tUID uid)

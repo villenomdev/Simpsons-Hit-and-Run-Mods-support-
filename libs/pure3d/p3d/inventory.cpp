@@ -90,6 +90,29 @@ IRefCount* tInventory::Find(radLoadInventory::SafeCastBase& caster, const tUID u
 }
 
 //-------------------------------------------------------------------
+// Round 32: unconditional all-section search for load-time reference
+// resolution. Find() above is gated by currentSectionOnly/sectionPath,
+// mutable global state other systems toggle (interiors, character setup,
+// GUI galleries, loading screens) while files parse. A zone file whose
+// shaders reference textures resident in another section (e.g. the
+// TERRA texture bank in "Default") could then bind NULL permanently and
+// render untextured white, while self-contained prop/car files were fine.
+IRefCount* tInventory::FindAllSections(radLoadInventory::SafeCastBase& caster, const tUID uid)
+{
+    tEntity* obj = SearchSection(currentSection, caster, uid);
+    if(obj)
+        return obj;
+    for(unsigned i = 0; i < nSection; i++)
+    {
+        if(i == currentSection)
+            continue;
+        if((obj = SearchSection(i, caster, uid)))
+            return obj;
+    }
+    return NULL;
+}
+
+//-------------------------------------------------------------------
 void tInventory::Store(tEntity *obj)
 {
     Store(obj->GetUID(),obj);

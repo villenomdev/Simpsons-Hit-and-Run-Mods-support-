@@ -11,16 +11,70 @@
 #include "p3d/texture.hpp"
 #include <string.h>
 
-tShader::tShader()
+tShader::tShader() : nPendingTextures(0), pendingRetryCounter(0)
 {
     shader = p3d::device->NewShader("simple");
     shader->AddRef();
 }
 
 tShader::tShader(const char* shaderName, char* definition)
+    : nPendingTextures(0), pendingRetryCounter(0)
 {
     shader = p3d::device->NewShader(shaderName, definition);
     shader->AddRef();
+}
+
+//-------------------------------------------------------------------
+// Round 32 late binding (see shader.hpp).
+void tShader::SetTextureByName(unsigned paramName, const char* texName, tTexture* v)
+{
+    if(v && v->GetTexture())
+    {
+        shader->SetTexture(paramName, v->GetTexture());
+        return;
+    }
+    shader->SetTexture(paramName, NULL);
+    if(texName && texName[0] && nPendingTextures < MAX_PENDING_TEXTURES)
+    {
+        pendingTextures[nPendingTextures].param = paramName;
+        strncpy(pendingTextures[nPendingTextures].name, texName,
+                sizeof(pendingTextures[nPendingTextures].name) - 1);
+        pendingTextures[nPendingTextures].name[sizeof(pendingTextures[nPendingTextures].name) - 1] = '\0';
+        nPendingTextures++;
+    }
+}
+
+void tShader::ResolvePendingTextures(void) const
+{
+    if(nPendingTextures == 0)
+        return;
+    // Throttle: GetShader() is called per primgroup draw. Retry at
+    // most every 32nd call; a texture that truly does not exist in
+    // the mod then costs one hash lookup per 32 draws, not per draw.
+    if((++pendingRetryCounter & 31) != 0)
+        return;
+    int i = 0;
+    while(i < nPendingTextures)
+    {
+        tTexture* tex = p3d::findAllSections<tTexture>(pendingTextures[i].name);
+        if(tex && tex->GetTexture())
+        {
+            shader->SetTexture(pendingTextures[i].param, tex->GetTexture());
+            p3d::printf("[Shader] late-bound texture '%s'\n", pendingTextures[i].name);
+            pendingTextures[i] = pendingTextures[nPendingTextures - 1];
+            nPendingTextures--;
+        }
+        else
+        {
+            i++;
+        }
+    }
+}
+
+pddiShader* tShader::GetShader(void) const
+{
+    ResolvePendingTextures();
+    return shader;
 }
 
 tShader::~tShader()
@@ -177,9 +231,15 @@ tEntity* tShaderLoader::LoadObject(tChunkFile* f, tEntityStore* store)
                     {
                         // e.g. EnvMap.bmp reflection map not in inventory yet:
                         // material renders without reflection (flat/grey paint).
-                        p3d::printf("[Shader] texture '%s' for shader '%s' not found\n", texName, name);
+                        // Round 32: no longer permanent - SetTextureByName
+                        // late-binds it once it reaches the inventory.
+                        p3d::printf("[Shader] texture '%s' for shader '%s' not found (late binding)\n", texName, name);
                     }
-                    shader->SetTexture(param, tex);
+                    else if(!tex->GetTexture())
+                    {
+                        p3d::printf("[Shader] texture '%s' for shader '%s' found but empty (late binding)\n", texName, name);
+                    }
+                    shader->SetTextureByName(param, texName, tex);
                 }
                 break;
 
