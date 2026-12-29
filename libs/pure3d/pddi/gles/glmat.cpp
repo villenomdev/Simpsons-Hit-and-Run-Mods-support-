@@ -40,10 +40,10 @@ static pglTexture* TransparentTexture(pglContext* context)
             pddiLockInfo* lock = tex->Lock(0);
             if(lock && lock->bits)
             {
-                lock->bits[0] = 0;
-                lock->bits[1] = 0;
-                lock->bits[2] = 0;
-                lock->bits[3] = 0;
+                ((unsigned char*)lock->bits)[0] = 0;
+                ((unsigned char*)lock->bits)[1] = 0;
+                ((unsigned char*)lock->bits)[2] = 0;
+                ((unsigned char*)lock->bits)[3] = 0;
             }
             tex->Unlock(0);
             s_transparentTex = tex;

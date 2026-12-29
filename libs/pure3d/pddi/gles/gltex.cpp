@@ -16,6 +16,10 @@
 #include <microprofile.h>
 // Round 35 decisive texture-upload diagnostics.
 extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
+// Round 44: video texture decoder lives in radmovie (FFmpeg); weak
+// symbols keep pure3d free of a hard radmovie link dependency.
+extern "C" __attribute__((weak)) int VideoTexture_Poll(void* handle, unsigned char* dst, int dstStride, int bgra, unsigned* seqInOut);
+extern "C" __attribute__((weak)) void VideoTexture_Close(void* handle);
 static int s_texUploadSeq = 0; // round 41 anomaly-gated upload log
 
 static inline GLenum PickPixelFormat(pddiPixelFormat format)
@@ -93,8 +97,41 @@ static inline pddiPixelFormat PickPixelFormat(pddiTextureType type, int bitDepth
     return PDDI_PIXEL_UNKNOWN;
 };
 
+void pglTexture::SetVideoTexture(void* handle)
+{
+    if(videoTex && VideoTexture_Close)
+        VideoTexture_Close(videoTex);
+    videoTex = handle;
+    videoSeq = 0;
+    valid = false;
+}
+
 void pglTexture::SetGLState(unsigned int textureUnit)
 {
+    // Round 44: advance the video only when drawn. Poll copies the
+    // new frame into bits[0] bottom-up (negative stride row copy,
+    // matching Lock pitch); upload it in place when the GL object
+    // is live, otherwise let the normal upload path below run.
+    if(videoTex && VideoTexture_Poll && bits && bits[0] && xSize > 0 && ySize > 0)
+    {
+        unsigned char* dst = (unsigned char*)bits[0] + (size_t)(ySize - 1) * xSize * 4;
+        if(VideoTexture_Poll(videoTex, dst, -xSize * 4, lock.native ? 1 : 0, &videoSeq))
+        {
+            if(valid && gltexture && context->contextID == contextID)
+            {
+                glActiveTexture(GL_TEXTURE0 + textureUnit);
+                glBindTexture(GL_TEXTURE_2D, gltexture);
+                GLenum glFormat = lock.native ? GL_BGRA_EXT : GL_RGBA;
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, xSize, ySize,
+                                glFormat, GL_UNSIGNED_BYTE, (GLvoid*)bits[0]);
+            }
+            else
+            {
+                valid = false;
+            }
+        }
+    }
+
     if(context->contextID != contextID)
     {
         contextID = context->contextID;
@@ -371,10 +408,15 @@ pglTexture::pglTexture(pglContext* c)
     gltexture = 0;
     priority = 15;
     valid = false;
+    videoTex = NULL;
+    videoSeq = 0;
 }
 
 pglTexture::~pglTexture()
 {
+    if(videoTex && VideoTexture_Close)
+        VideoTexture_Close(videoTex);
+    videoTex = NULL;
     // Round 41: in a new context this id may belong to a live
     // texture; only delete in the context that created it.
     if(gltexture && context && context->contextID == contextID)

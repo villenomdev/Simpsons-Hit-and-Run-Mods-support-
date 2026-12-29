@@ -43,6 +43,10 @@ public:
     // gl specific stuff
     void SetGLState(unsigned int textureUnit = 0);
     unsigned int GetGLTexture(void) { return gltexture; }
+    // Round 44: VideoTextureSupport. Takes ownership of the decoder
+    // handle (radmovie VideoTexture_Open); SetGLState polls it when
+    // the texture is drawn and uploads new frames.
+    void SetVideoTexture(void* handle);
     bool GetValid(void) { return valid; }
     int GetType(void) { return (int)type; }
 
@@ -62,6 +66,9 @@ protected:
     pddiLockInfo lock;
 
     char** bits;
+
+    void* videoTex;
+    unsigned videoSeq;
 };
 #endif
 
