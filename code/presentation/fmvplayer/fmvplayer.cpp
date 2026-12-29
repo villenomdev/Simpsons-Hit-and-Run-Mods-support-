@@ -38,6 +38,8 @@
 #include <presentation/presevents/fmvevent.h>
 #include <presentation/gui/guitextbible.h>
 #include <events/eventmanager.h>
+#include <debug/gamelog.h>
+#include <radtime.hpp>
 
 #include <render/RenderManager/RenderManager.h>
 #include <p3d/utility.hpp>
@@ -150,13 +152,37 @@ void FMVPlayer::LoadData( const char* fileName, bool bInInventory, void* pUserDa
 {
     if( GetState() == ANIM_IDLE || GetState() == ANIM_LOADING )
     {
+        // Round 39: this wait had no bound and no log. If the pause
+        // region action is lost/overridden (single-slot action-on-deck
+        // in radmusic) or m_stoppedForMovie was already set, music
+        // stays in its gameplay region and IsStoppedForMovie() never
+        // becomes true: black screen, movie never opened (Some Law
+        // m7sd fmv3 on build 136; music stream reopened 1s after the
+        // FMV stage began). Bound the wait, re-issue the stop, log,
+        // and load the movie regardless -- with stopmusic the later
+        // EVENT_STOP_THE_MUSIC silences music anyway.
         GetSoundManager()->StopForMovie();
-        while( !( GetSoundManager()->IsStoppedForMovie() ) )
         {
-            ::radMovieService2( );
-            ::radFileService( );
-            SoundManager::GetInstance()->Update();
-            SoundManager::GetInstance()->UpdateOncePerFrame( 0, NUM_CONTEXTS, false );
+            unsigned int waitStart = radTimeGetMilliseconds();
+            unsigned int lastStop = waitStart;
+            while( !( GetSoundManager()->IsStoppedForMovie() ) )
+            {
+                unsigned int now = radTimeGetMilliseconds();
+                if( now - waitStart >= 3000 )
+                {
+                    GameLog_Recordf( "Movie", "[Movie] sound-stop wait timeout file='%s' elapsed=%ums; loading anyway", fileName, now - waitStart );
+                    break;
+                }
+                if( now - lastStop >= 500 )
+                {
+                    lastStop = now;
+                    GetSoundManager()->StopForMovie();
+                }
+                ::radMovieService2( );
+                ::radFileService( );
+                SoundManager::GetInstance()->Update();
+                SoundManager::GetInstance()->UpdateOncePerFrame( 0, NUM_CONTEXTS, true );
+            }
         }
 
         GameMemoryAllocator allocator = GMA_LEVEL_MOVIE;
