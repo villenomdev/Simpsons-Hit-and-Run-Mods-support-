@@ -1688,7 +1688,9 @@ bool MusicPlayer::IsStoppedForMovie( void )
 
     bool steadyIdle = radmusic::performance_is_state_steady_idle( m_musicPerformance );       
 
-    bool paused = ( strcmp( regionName, "stopped" ) == 0 || strcmp( regionName, "pause_region" ) == 0 );
+    // Round 39: movie/silent regions are silence-repeat regions too;
+    // a performance already there is stopped for movie purposes.
+    bool paused = ( strcmp( regionName, "stopped" ) == 0 || strcmp( regionName, "pause_region" ) == 0 || strcmp( regionName, "movie_region" ) == 0 || strcmp( regionName, "silent_region" ) == 0 );
 
     return paused && steadyIdle;
 }
