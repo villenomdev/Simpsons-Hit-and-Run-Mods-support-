@@ -61,6 +61,11 @@
 #include <render/Loaders/BillboardWrappedLoader.h>
 #include <worldsim/avatarmanager.h>
 
+// Round 34: zone residency census in gamelog (rReleasePrintf is
+// invisible there). Weak so link order cannot break the build.
+extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
+#define ZONE_DIAG(...) do { if(GameLog_Recordf) GameLog_Recordf("Zone", __VA_ARGS__); } while(0)
+
 //NUEVOS INCLUDES
 #include <presentation/presentation.h>
 #include <presentation/fmvplayer/fmvplayer.h>
@@ -1179,6 +1184,11 @@ void WorldRenderLayer::DumpDynaLoad(tName& irGiveItAFuckinName, SwapArray<tRefCo
    {
       if( mLoadLists[i] != NULL && mLoadLists[i]->mGiveItAFuckinName.GetUID() == irGiveItAFuckinName.GetUID() )
       {
+         ZONE_DIAG("[Zone] dump '%s' sentity=%d sphys=%d dphys=%d",
+                   irGiveItAFuckinName.GetText(),
+                   mLoadLists[i]->mSEntityElems.mUseSize,
+                   mLoadLists[i]->mSPhysElems.mUseSize,
+                   mLoadLists[i]->mDPhysElems.mUseSize);
 BEGIN_PROFILE( "Remove Searches" );
 
          GetEventManager()->TriggerEvent( EVENT_DUMP_DYNA_SECTION, (void*)(&(mLoadLists[i]->mGiveItAFuckinName)) );
@@ -1593,7 +1603,14 @@ bool WorldRenderLayer::DoPreDynaLoad(tName& irGiveItAFuckinName)//tUID iUID)
    for(i=0;i<mLoadLists.mUseSize;i++)
    {
       if(mLoadLists[i] != NULL && mLoadLists[i]->mGiveItAFuckinName.GetUID() == irGiveItAFuckinName.GetUID() )
+      {
+         ZONE_DIAG("[Zone] resident-skip '%s' sentity=%d sphys=%d dphys=%d",
+                   irGiveItAFuckinName.GetText(),
+                   mLoadLists[i]->mSEntityElems.mUseSize,
+                   mLoadLists[i]->mSPhysElems.mUseSize,
+                   mLoadLists[i]->mDPhysElems.mUseSize);
          return false;
+      }
    }
 
    HeapMgr()->PushHeap (GMA_LEVEL_ZONE);
@@ -1653,6 +1670,15 @@ bool WorldRenderLayer::DoPreDynaLoad(tName& irGiveItAFuckinName)//tUID iUID)
 //========================================================================
 void WorldRenderLayer::DoPostDynaLoad()
 {
+   if(mCurLoadIndex >= 0 && mCurLoadIndex < mLoadLists.mUseSize && mLoadLists[mCurLoadIndex])
+   {
+      ZONE_DIAG("[Zone] loaded '%s' sentity=%d sphys=%d dphys=%d intersect=%d",
+                mLoadLists[mCurLoadIndex]->mGiveItAFuckinName.GetText(),
+                mLoadLists[mCurLoadIndex]->mSEntityElems.mUseSize,
+                mLoadLists[mCurLoadIndex]->mSPhysElems.mUseSize,
+                mLoadLists[mCurLoadIndex]->mDPhysElems.mUseSize,
+                mLoadLists[mCurLoadIndex]->mIntersectElems.mUseSize);
+   }
    rAssert(mDynaLoadState != msNoLoad);
    mDynaLoadState = msNoLoad;
    mCurLoadUID = 0;
@@ -1798,6 +1824,11 @@ void WorldRenderLayer::DumpDynaLoad(tName& irGiveItAFuckinName)
    {
       if( mLoadLists[i] != NULL && mLoadLists[i]->mGiveItAFuckinName.GetUID() == irGiveItAFuckinName.GetUID() )
       {
+         ZONE_DIAG("[Zone] dump '%s' sentity=%d sphys=%d dphys=%d",
+                   irGiveItAFuckinName.GetText(),
+                   mLoadLists[i]->mSEntityElems.mUseSize,
+                   mLoadLists[i]->mSPhysElems.mUseSize,
+                   mLoadLists[i]->mDPhysElems.mUseSize);
          GetEventManager()->TriggerEvent( EVENT_DUMP_DYNA_SECTION, (void*)(&(mLoadLists[i]->mGiveItAFuckinName)) );
 
          //////////////////////////////////////////////////////////////////////////
