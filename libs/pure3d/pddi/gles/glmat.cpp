@@ -12,6 +12,12 @@
 #include <microprofile.h>
 #include <SDL.h>
 
+// Round 40: pure-white terrain = colour program selected, i.e.
+// texEnv.texture NULL at SetPass time, or SetPass skipped by the
+// material cache. Log NULL-texture passes (capped) to the gamelog.
+extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
+static int s_nullTexDiag = 0;
+
 pddiShadeColourTable pglMat::colourTable[] = 
 {
     {PDDI_SP_AMBIENT  , SHADE_COLOUR(&pglMat::SetAmbient)},
@@ -280,7 +286,14 @@ void pglMat::SetDevPass(unsigned pass)
     MICROPROFILE_SCOPEI( "PDDI", "pglMat::SetDevPass", MP_RED );
 
     int i = 0;
-    
+
+    if(!texEnv[i].texture && GameLog_Recordf && s_nullTexDiag < 100)
+    {
+        s_nullTexDiag++;
+        GameLog_Recordf("Shader", "[Shader] SetDevPass NULL texture mat=%p uid=%u alphaTest=%d lit=%d",
+                        (void*)this, GetUID(), texEnv[i].alphaTest ? 1 : 0, texEnv[i].lit ? 1 : 0);
+    }
+
     context->SetTextureEnvironment(&texEnv[i]);
 
     glActiveTexture(GL_TEXTURE0);

@@ -18,6 +18,13 @@
 
 #include <microprofile.h>
 
+// Round 40: draw-time GL state was never logged; rounds 32-37 only
+// logged inventory binding/upload, and their caps exhausted in the
+// frontend. Sample DrawPrimBuffer state into the gamelog.
+extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
+static int s_drawDiagCall = 0;
+static int s_drawDiagLogged = 0;
+
 // vertex arrays rendering
 GLenum primTypeTable[5] =
 {
@@ -384,6 +391,13 @@ pglContext::~pglContext()
 void pglContext::BeginFrame()
 {
     pddiBaseContext::BeginFrame();
+
+    // Round 40: the material cache (uid == currentUID) skips SetPass
+    // entirely, so any GL state changed outside SetMaterial (FMV,
+    // GUI, loading, shadow wash) leaves a stale program/texture bound
+    // for the next draw of the same material. GLES never cleared it
+    // (DX8 does). Clear once per frame; first draw re-sets state.
+    pddiBaseShader::ClearCurrentShader();
 
     SDL_GL_SetSwapInterval(display->GetForceVSync() ? 1 : 0);
 
@@ -1028,7 +1042,38 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
 
     pddiBaseShader* material = (pddiBaseShader*)mat;
     ADD_STAT(PDDI_STAT_MATERIAL_OPS, !material->IsCurrent());
+
+    bool diag = GameLog_Recordf && ((++s_drawDiagCall % 997) == 0) && s_drawDiagLogged < 400;
+    bool wasCurrent = material->IsCurrent();
+    unsigned uidBefore = material->GetUID();
+    unsigned curBefore = pddiBaseShader::GetCurrentUID();
+
     material->SetMaterial();
+
+    if(diag)
+    {
+        s_drawDiagLogged++;
+        const pglTextureEnv* env = ((pglMat*)material)->GetTexEnv();
+        GLint prog = 0, binding = 0, active = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+        const char* kind = (currentProgram == colorProgram) ? "color" :
+                           (currentProgram == textureProgram) ? "texture" :
+                           (currentProgram == alphaTestProgram) ? "alpha" : "other";
+        GameLog_Recordf("Shader",
+            "[Shader] draw call=%d mat=%p uid=%u cur=%u wasCurrent=%d tex=%p gltex=%u valid=%d type=%d %dx%d prog=%s glprog=%d bind0=%d active=0x%x ctx=%u",
+            s_drawDiagCall, (void*)material, uidBefore, curBefore, wasCurrent ? 1 : 0,
+            (void*)env->texture,
+            env->texture ? env->texture->GetGLTexture() : 0,
+            env->texture ? (env->texture->GetValid() ? 1 : 0) : 0,
+            env->texture ? env->texture->GetType() : -1,
+            env->texture ? env->texture->GetWidth() : 0,
+            env->texture ? env->texture->GetHeight() : 0,
+            kind, prog, binding, active, contextID);
+    }
+
     ((pglPrimBuffer*)buffer)->Display();
 }
 

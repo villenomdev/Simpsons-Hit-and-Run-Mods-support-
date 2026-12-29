@@ -89,6 +89,7 @@ public:
     void SetAlphaCompare(int compare);
     void SetAlphaRef(float ref);
 
+    const pglTextureEnv* GetTexEnv(void) { return &texEnv[0]; }
     int  CountDevPasses(void);
     void SetDevPass(unsigned);
 

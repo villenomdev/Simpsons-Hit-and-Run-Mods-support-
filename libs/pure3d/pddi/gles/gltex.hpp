@@ -42,6 +42,9 @@ public:
 
     // gl specific stuff
     void SetGLState(unsigned int textureUnit = 0);
+    unsigned int GetGLTexture(void) { return gltexture; }
+    bool GetValid(void) { return valid; }
+    int GetType(void) { return (int)type; }
 
 protected:
     pglContext* context;
