@@ -378,6 +378,8 @@ void CharacterRenderable::DisplayShadow( tPose* pose, const BlobShadowParams* Bl
         blobShader->SetInt( PDDI_SP_ISLIT, 0 );
         blobShader->SetInt( PDDI_SP_ALPHATEST, 0 );
         blobShader->SetInt( PDDI_SP_SHADEMODE, PDDI_SHADE_GOURAUD );
+        blobShader->SetTexture( PDDI_SP_BASETEX, 0 ); // round 46 shared-shader hygiene
+        blobShader->SetInt( PDDI_SP_TEXTUREEXPECTED, 0 );
 
         blob  = p3d::pddi->BeginPrims( blobShader, PDDI_PRIM_TRIANGLES, PDDI_V_C, 9 * NumBlobSlices );
         for(int i=0; i < NumBlobSlices; i++)
