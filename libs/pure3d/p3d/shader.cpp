@@ -47,11 +47,12 @@ void tShader::SetTextureByName(unsigned paramName, const char* texName, tTexture
 {
     void* bound = (v && v->GetTexture()) ? (void*)v->GetTexture() : NULL;
     shader->SetTexture(paramName, (pddiTexture*)bound);
-    // Round 34: record EVERY named texture, not only misses. Build 131
-    // proved zone shaders bind successfully at parse (zero misses) yet
-    // terrain draws white later, so the binding must be revalidated
-    // at draw time against the currently resident inventory.
-    if(texName && texName[0] && nPendingTextures < MAX_PENDING_TEXTURES)
+    // Round 35: record only misses. Round 34 revalidated every bound
+    // texture and swapped duplicates based on current-section state;
+    // build 132 showed that churn (76 swaps) and manufactured NULLs,
+    // while no terrain texture ever fired. A non-NULL bound texture
+    // is ref-counted by the material and must never be swapped/NULLed.
+    if(!bound && texName && texName[0] && nPendingTextures < MAX_PENDING_TEXTURES)
     {
         pendingTextures[nPendingTextures].param = paramName;
         pendingTextures[nPendingTextures].bound = bound;
@@ -66,32 +67,20 @@ void tShader::ResolvePendingTextures(void) const
 {
     if(nPendingTextures == 0)
         return;
-    // Throttle: GetShader() is called per primgroup draw. Retry at
-    // most every 32nd call; a texture that truly does not exist in
-    // the mod then costs one hash lookup per 32 draws, not per draw.
     if((++pendingRetryCounter & 31) != 0)
         return;
     for(int i = 0; i < nPendingTextures; i++)
     {
+        if(pendingTextures[i].bound)
+            continue;
         tTexture* tex = p3d::findAllSections<tTexture>(pendingTextures[i].name,
                                                        &AcceptUsableTexture, NULL);
         void* current = (tex && tex->GetTexture()) ? (void*)tex->GetTexture() : NULL;
-        if(current && current != pendingTextures[i].bound)
+        if(current)
         {
-            SHADER_DIAG("[Shader] revalidated texture '%s' bound=%p current=%p",
-                        pendingTextures[i].name, pendingTextures[i].bound, current);
+            SHADER_DIAG("[Shader] late-bound texture '%s'", pendingTextures[i].name);
             shader->SetTexture(pendingTextures[i].param, (pddiTexture*)current);
             pendingTextures[i].bound = current;
-        }
-        else if(!current && pendingTextures[i].bound)
-        {
-            // Bound texture no longer resident (section dumped). Keep
-            // the old pointer value for comparison; log once by
-            // clearing it, and bind NULL rather than a dangling GL id.
-            SHADER_DIAG("[Shader] texture '%s' no longer resident bound=%p",
-                        pendingTextures[i].name, pendingTextures[i].bound);
-            shader->SetTexture(pendingTextures[i].param, NULL);
-            pendingTextures[i].bound = NULL;
         }
     }
 }

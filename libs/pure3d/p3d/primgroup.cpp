@@ -166,6 +166,19 @@ void tPrimGroupOptimised::Display()
 {
     P3DASSERT(mBuffer);
     pddiShader* shader = GetShader()->GetShader();
+    // Round 35: prove static/terrain primgroups reach draw and sample
+    // their shader/buffer identity. Capped; names are NO_NAME_TEXT in
+    // release, so pointer/vertex/index counts are the useful keys.
+    static int s_drawDiagCount = 0;
+    static int s_drawCallCount = 0;
+    s_drawCallCount++;
+    if(GameLog_Recordf && s_drawDiagCount < 80 && (s_drawCallCount % 997) == 0)
+    {
+        s_drawDiagCount++;
+        GameLog_Recordf("Shader", "[Shader] primgroup draw call=%d pg=%p shader=%p buffer=%p verts=%d prim=%d pending='%s'",
+                        s_drawCallCount, (void*)this, (void*)shader, (void*)mBuffer,
+                        GetVertexCount(), (int)mPrimType, mPendingShaderName);
+    }
 
 #ifdef RAD_PS2
     bool refractionShadersInUse = ps2RefractionShader::RefractionShadersLoaded();
