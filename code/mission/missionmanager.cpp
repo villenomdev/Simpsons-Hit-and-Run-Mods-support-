@@ -738,24 +738,33 @@ MEMTRACK_PUSH_GROUP( "MissionManager - Loading" );
                 GetGameplayManager()->MDKVDU();
             }
 
-            if ( mResetting )
+            // Round 32: honour the mission dynaload list on every mission
+            // start, not only on reset. Previously a normal mission-to-
+            // mission transition skipped InitDynaLoad entirely, which was
+            // invisible while consecutive missions shared the same zone
+            // triple, but a mission whose triple differs (Some Law m7:
+            // l2z1/l2r1/l2r4 after m6/m7sd l2z4/l2r4/l2r3) started without
+            // its zones being dynaloaded. DoPreDynaLoad already skips
+            // resident zones, so this is a no-op when nothing changed.
+            if ( mission->GetDynaloadLocator() != NULL )
             {
-                //HeapMgr()->PushHeap (GMA_LEVEL_ZONE);   // Is this the right one??  -- jdy
-                if ( mission->GetDynaloadLocator() != NULL )
-                {
-                    mission->InitDynaLoad();
-                }
-                else
+                mission->InitDynaLoad();
+                // Zones already resident: InitDynaLoad queued nothing,
+                // do not sit in STATE_WAIT_FOR_DYNALOAD for the watchdog.
+                if ( !GetLoadingManager()->IsLoading() && !GetRenderManager()->IsDynaLoading() )
                 {
                     mLoadingState = STATE_MISSION_START;
                 }
-                //HeapMgr()->PopHeap ();
+            }
+            else
+            {
+                mLoadingState = STATE_MISSION_START;
             }
 
             // Really there should always be stages, but some of
             // the test levels don't have any
             //
-            if( mission->GetNumStages() == 0 || !mResetting ) // || !mission->GetStage( 0 )->LoadMissionStart() )
+            if( mission->GetNumStages() == 0 )
             {
                 mLoadingState = STATE_MISSION_START;
             }
