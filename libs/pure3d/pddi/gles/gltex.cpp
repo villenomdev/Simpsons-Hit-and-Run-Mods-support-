@@ -9,6 +9,7 @@
 #include <pddi/gles/decompress.hpp>
 
 #include <math.h>
+#include <cstring>
 #include <pddi/base/debug.hpp>
 #include <radmemory.hpp>
 
