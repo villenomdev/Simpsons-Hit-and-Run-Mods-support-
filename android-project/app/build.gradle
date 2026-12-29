@@ -11,8 +11,8 @@ android {
         applicationId "com.c4rlox.simpsons"
         minSdkVersion 24
         targetSdkVersion 35
-        versionCode 136
-        versionName "1.2.0"
+        versionCode 137
+        versionName "1.3.0"
 
         externalNativeBuild {
             cmake {
