@@ -13,6 +13,9 @@
 #include <radmemory.hpp>
 
 #include <microprofile.h>
+// Round 35 decisive texture-upload diagnostics.
+extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
+static int s_texDiagCount = 0;
 
 static inline GLenum PickPixelFormat(pddiPixelFormat format)
 {
@@ -201,7 +204,31 @@ void pglTexture::SetGLState(unsigned int textureUnit)
         }
         */
 
-        valid = true;
+        GLenum uploadError = glGetError();
+        valid = (uploadError == GL_NO_ERROR);
+        if(GameLog_Recordf && s_texDiagCount < 120)
+        {
+            unsigned checksum = 0;
+            unsigned white = 0;
+            unsigned samples = 0;
+            if(bits[0] && xSize > 0 && ySize > 0)
+            {
+                const unsigned char* px = (const unsigned char*)bits[0];
+                unsigned total = (unsigned)xSize * (unsigned)ySize;
+                unsigned step = total > 256 ? total / 256 : 1;
+                for(unsigned i = 0; i < total; i += step)
+                {
+                    const unsigned char* q = px + i * 4;
+                    checksum = checksum * 33 + q[0] + q[1] * 3 + q[2] * 7 + q[3] * 11;
+                    if(q[0] > 250 && q[1] > 250 && q[2] > 250) white++;
+                    samples++;
+                }
+            }
+            s_texDiagCount++;
+            GameLog_Recordf("Shader", "[Shader] tex upload ptr=%p gl=%u size=%dx%d type=%d native=%d valid=%d glError=0x%x checksum=%u white=%u/%u",
+                            (void*)this, gltexture, xSize, ySize, (int)type, lock.native ? 1 : 0,
+                            valid ? 1 : 0, (unsigned)uploadError, checksum, white, samples);
+        }
     }
     else
     {
