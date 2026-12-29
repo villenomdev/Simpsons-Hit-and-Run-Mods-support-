@@ -28,6 +28,7 @@ struct pglTextureEnv
     pddiFilterMode filterMode;
 
     bool alphaTest;
+    bool textureExpected; // round 45
     pddiBlendMode alphaBlendMode;
     pddiCompareMode alphaCompareMode;
     float alphaRef;
@@ -85,6 +86,7 @@ public:
 
     // alpha blending
     void SetBlendMode(int mode);
+    void SetTextureExpected(int expected);
     void EnableAlphaTest(int);
     void SetAlphaCompare(int compare);
     void SetAlphaRef(float ref);

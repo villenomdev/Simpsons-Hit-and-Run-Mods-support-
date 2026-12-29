@@ -47,6 +47,7 @@ public:
     // handle (radmovie VideoTexture_Open); SetGLState polls it when
     // the texture is drawn and uploads new frames.
     void SetVideoTexture(void* handle);
+    bool IsVideoTexture(void) { return videoTex != NULL; } // round 45
     bool GetValid(void) { return valid; }
     int GetType(void) { return (int)type; }
 

@@ -25,13 +25,22 @@ static unsigned long s_nullSeenMat[4096]; // round 42: dedup by mat ptr, uid chu
 // level-sized glowbox) resolve to NULL here, and colour-program
 // rendering turned that box into an opaque white wash over the
 // whole map while dynamic props drawn later stayed visible.
-// Bind a shared transparent-black texel instead: the material is
+// Bind a shared transparent texel instead: the material is
 // invisible until/unless late binding supplies the real texture
 // (SetTexture releases this placeholder when it replaces it).
-static pglTexture* s_transparentTex = NULL;
-static pglTexture* TransparentTexture(pglContext* context)
+// Round 45: only for materials that named a texture which did not
+// resolve (PDDI_SP_TEXTUREEXPECTED). Legitimately untextured
+// translucent prims (character/car blob shadows: MODULATE vertex
+// colour, grey centre fading to white rim) must stay on the colour
+// program; the round-43 black texel multiplied their gradient to
+// pure black over the whole silhouette. Texel is per blend mode:
+// white/alpha-0 is identity for MODULATE, black/alpha-0 vanishes
+// for ALPHA/ADD/SUBTRACT.
+static pglTexture* s_transparentTex[2] = { NULL, NULL };
+static pglTexture* TransparentTexture(pglContext* context, bool white)
 {
-    if(!s_transparentTex && context)
+    pglTexture*& slot = s_transparentTex[white ? 1 : 0];
+    if(!slot && context)
     {
         pglTexture* tex = new pglTexture(context);
         if(tex->Create(1, 1, 32, 8, 0, PDDI_TEXTYPE_RGB))
@@ -40,20 +49,21 @@ static pglTexture* TransparentTexture(pglContext* context)
             pddiLockInfo* lock = tex->Lock(0);
             if(lock && lock->bits)
             {
-                ((unsigned char*)lock->bits)[0] = 0;
-                ((unsigned char*)lock->bits)[1] = 0;
-                ((unsigned char*)lock->bits)[2] = 0;
+                unsigned char v = white ? 255 : 0;
+                ((unsigned char*)lock->bits)[0] = v;
+                ((unsigned char*)lock->bits)[1] = v;
+                ((unsigned char*)lock->bits)[2] = v;
                 ((unsigned char*)lock->bits)[3] = 0;
             }
             tex->Unlock(0);
-            s_transparentTex = tex;
+            slot = tex;
         }
         else
         {
             delete tex;
         }
     }
-    return s_transparentTex;
+    return slot;
 }
 
 pddiShadeColourTable pglMat::colourTable[] = 
@@ -80,6 +90,7 @@ pddiShadeIntTable pglMat::intTable[] =
     {PDDI_SP_SHADEMODE , SHADE_INT(&pglMat::SetShadeMode)},
     {PDDI_SP_ISLIT , SHADE_INT(&pglMat::EnableLighting)},
     {PDDI_SP_BLENDMODE , SHADE_INT(&pglMat::SetBlendMode)},
+    {PDDI_SP_TEXTUREEXPECTED , SHADE_INT(&pglMat::SetTextureExpected)},
     {PDDI_SP_ALPHATEST , SHADE_INT(&pglMat::EnableAlphaTest)},
     {PDDI_SP_ALPHACOMPARE , SHADE_INT(&pglMat::SetAlphaCompare)},
     {PDDI_SP_TWOSIDED , SHADE_INT(&pglMat::SetTwoSided)},
@@ -162,6 +173,7 @@ pglMat::pglMat(pglContext* c)
         texEnv[i].alphaTest = false;
         texEnv[i].alphaCompareMode = PDDI_COMPARE_GREATEREQUAL;
         texEnv[i].alphaBlendMode = PDDI_BLEND_NONE;
+        texEnv[i].textureExpected = false; // round 45
         texEnv[i].alphaRef = 0.5f;
     }
     texEnv[0].enabled = true;
@@ -299,6 +311,11 @@ void pglMat::SetBlendMode(int mode)
     texEnv[pass].alphaBlendMode = (pddiBlendMode)mode;
 }
 
+void pglMat::SetTextureExpected(int expected)
+{
+    texEnv[pass].textureExpected = expected != 0;
+}
+
 void pglMat::EnableAlphaTest(int b) 
 {
     texEnv[pass].alphaTest = b != 0;
@@ -351,9 +368,11 @@ void pglMat::SetDevPass(unsigned pass)
         }
     }
 
-    if(!texEnv[i].texture && texEnv[i].alphaBlendMode != PDDI_BLEND_NONE)
+    if(!texEnv[i].texture && texEnv[i].textureExpected && texEnv[i].alphaBlendMode != PDDI_BLEND_NONE)
     {
-        pglTexture* transparent = TransparentTexture(context);
+        bool modulate = texEnv[i].alphaBlendMode == PDDI_BLEND_MODULATE
+                     || texEnv[i].alphaBlendMode == PDDI_BLEND_MODULATE2;
+        pglTexture* transparent = TransparentTexture(context, modulate);
         if(transparent)
         {
             texEnv[i].texture = transparent;
@@ -398,6 +417,25 @@ void pglMat::SetDevPass(unsigned pass)
         glEnable(GL_BLEND);
         glBlendEquation(alphaBlendTable[texEnv[i].alphaBlendMode][0]);
         glBlendFunc(alphaBlendTable[texEnv[i].alphaBlendMode][1],alphaBlendTable[texEnv[i].alphaBlendMode][2]);
+    }
+
+    // Round 45: video-texture sheets (m7 smoke) lie coplanar with
+    // the terrain and overlap themselves; with depth-write on they
+    // z-fight (textured/grey flicker as the camera moves). No depth
+    // write + polygon offset breaks coplanar ties; depth test stays
+    // on so buildings still occlude the fire ring. Restore the
+    // entity-level ZWrite state for every other material.
+    if(texEnv[i].alphaBlendMode != PDDI_BLEND_NONE
+       && texEnv[i].texture && texEnv[i].texture->IsVideoTexture())
+    {
+        glDepthMask(GL_FALSE);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-2.0f, -2.0f);
+    }
+    else
+    {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDepthMask(context->GetZWrite() ? GL_TRUE : GL_FALSE);
     }
 
     if( texEnv[i].twoSided || context->GetCullMode() == PDDI_CULL_NONE )
