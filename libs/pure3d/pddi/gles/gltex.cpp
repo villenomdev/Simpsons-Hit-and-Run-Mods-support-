@@ -208,42 +208,15 @@ void pglTexture::SetGLState(unsigned int textureUnit)
         valid = (uploadError == GL_NO_ERROR);
         if(GameLog_Recordf && s_texDiagCount < 120)
         {
-            unsigned checksum = 0;
-            unsigned white = 0;
-            unsigned samples = 0;
-            // Round 36: bits[0] is only xSize*ySize*4 CPU pixels for
-            // uncompressed 32-bit RGB(A). DXT/YUV/palettized/native
-            // layouts are smaller or differently packed; sampling them
-            // as RGBA overran the allocation and crashed at startup
-            // (build 133, DXT1 type=4). Skip sampling for those and
-            // still log the upload with samples=0.
-            const bool cpuPixels32 =
-                lock.depth == 32 &&
-                (lock.format == PDDI_PIXEL_ARGB8888 ||
-                 lock.format == PDDI_PIXEL_RGB888);
-            if(cpuPixels32 && bits && bits[0] && xSize > 0 && ySize > 0)
-            {
-                const unsigned char* px = (const unsigned char*)bits[0];
-                const unsigned long long total =
-                    (unsigned long long)(unsigned)xSize *
-                    (unsigned long long)(unsigned)ySize;
-                const unsigned long long byteCount = total * 4ULL;
-                const unsigned long long step = total > 256 ? total / 256 : 1;
-                for(unsigned long long i = 0; i < total; i += step)
-                {
-                    const unsigned long long offset = i * 4ULL;
-                    if(offset + 4ULL > byteCount)
-                        break;
-                    const unsigned char* q = px + (size_t)offset;
-                    checksum = checksum * 33 + q[0] + q[1] * 3 + q[2] * 7 + q[3] * 11;
-                    if(q[0] > 250 && q[1] > 250 && q[2] > 250) white++;
-                    samples++;
-                }
-            }
+            // Round 37: CPU pixel sampling removed. It crashed on
+            // DXT (build 133) and terrain textures are DXT anyway
+            // (white=0/0), so it bought nothing for the white-map
+            // hunt while touching every upload. Keep only the
+            // capped upload/GL-error line, no data access.
             s_texDiagCount++;
-            GameLog_Recordf("Shader", "[Shader] tex upload ptr=%p gl=%u size=%dx%d type=%d native=%d valid=%d glError=0x%x checksum=%u white=%u/%u",
+            GameLog_Recordf("Shader", "[Shader] tex upload ptr=%p gl=%u size=%dx%d type=%d native=%d valid=%d glError=0x%x",
                             (void*)this, gltexture, xSize, ySize, (int)type, lock.native ? 1 : 0,
-                            valid ? 1 : 0, (unsigned)uploadError, checksum, white, samples);
+                            valid ? 1 : 0, (unsigned)uploadError);
         }
     }
     else
