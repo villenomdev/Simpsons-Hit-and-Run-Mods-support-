@@ -308,12 +308,20 @@ bool pglTexture::Create(int x, int y, int bpp, int alphaDepth, int nMip, pddiTex
     {
         unsigned int blocksize = type == PDDI_TEXTYPE_DXT1 ? 8 : 16;
         for(int i = 0; i < nMipMap+1; i++)
-            bits[i] = (char*)radMemoryAllocAligned(radMemoryGetCurrentAllocator(), size_t(ceil(double(xSize>>i)/4)*ceil(double(ySize>>i)/4)*blocksize), 16);
+        {
+            size_t bytes = size_t(ceil(double(xSize>>i)/4)*ceil(double(ySize>>i)/4)*blocksize);
+            bits[i] = (char*)radMemoryAllocAligned(radMemoryGetCurrentAllocator(), bytes, 16);
+            if(bits[i]) memset(bits[i], 0, bytes); // round 42: unwritten != recycled heap
+        }
     }
     else
     {
         for(int i = 0; i < nMipMap+1; i++)
-            bits[i] = (char*)radMemoryAllocAligned(radMemoryGetCurrentAllocator(), ((xSize>>i)*(ySize>>i)*bpp)/8, 16);
+        {
+            size_t bytes = size_t(((xSize>>i)*(ySize>>i)*bpp)/8);
+            bits[i] = (char*)radMemoryAllocAligned(radMemoryGetCurrentAllocator(), bytes, 16);
+            if(bits[i]) memset(bits[i], 0, bytes); // round 42: unwritten != recycled heap
+        }
     }
 
     lock.depth = bpp;

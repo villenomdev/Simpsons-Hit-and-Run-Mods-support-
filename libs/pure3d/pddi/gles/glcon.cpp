@@ -23,8 +23,13 @@
 // logs first draw per material uid / first Display per prim buffer.
 extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
 static int s_drawDiagCall = 0;
-static int s_drawDiagLogged = 0;
-static unsigned s_seenUid[8192]; // 0 = empty; material uid is never 0
+static int s_drawDiagLoggedLit = 0;
+static int s_drawDiagLoggedUnlit = 0;
+// Round 42: uid is a version stamp (mutated materials churn it) and
+// firstForBuffer burned 94.5% of the round 41 cap before l2z1 loaded.
+// Dedup by (material ptr, texture ptr) identity, with a separate
+// budget for unlit (terrain) draws so lit props cannot starve it.
+static unsigned long long s_seenDrawKey[16384]; // 0 = empty
 
 // vertex arrays rendering
 GLenum primTypeTable[5] =
@@ -1124,15 +1129,22 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
     bool wasCurrent = material->IsCurrent();
     unsigned uidBefore = material->GetUID();
     unsigned curBefore = pddiBaseShader::GetCurrentUID();
+    const pglTextureEnv* envBefore = ((pglMat*)material)->GetTexEnv();
+    bool diagUnlit = !envBefore->lit;
+    bool diagBudget = diagUnlit ? (s_drawDiagLoggedUnlit < 3000)
+                                : (s_drawDiagLoggedLit < 3000);
+    unsigned long long diagKey =
+        ((unsigned long long)(unsigned long)material >> 4) * 1099511628211ull ^
+        ((unsigned long long)(unsigned long)envBefore->texture >> 4);
     bool firstForMat = false;
-    if(uidBefore)
+    if(diagBudget && diagKey)
     {
-        unsigned slot = (uidBefore * 2654435761u) & 8191;
-        for(int k = 0; k < 8192; k++)
+        unsigned slot = (unsigned)(diagKey * 2654435761ull >> 32) & 16383;
+        for(int k = 0; k < 16384; k++)
         {
-            unsigned t = (slot + k) & 8191;
-            if(s_seenUid[t] == uidBefore) break;
-            if(s_seenUid[t] == 0) { s_seenUid[t] = uidBefore; firstForMat = true; break; }
+            unsigned t = (slot + k) & 16383;
+            if(s_seenDrawKey[t] == diagKey) break;
+            if(s_seenDrawKey[t] == 0) { s_seenDrawKey[t] = diagKey; firstForMat = true; break; }
         }
     }
     pglPrimBuffer* prim = (pglPrimBuffer*)buffer;
@@ -1172,9 +1184,9 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
 
     prim->Display();
 
-    if(GameLog_Recordf && (firstForMat || firstForBuffer) && s_drawDiagLogged < 4000)
+    if(GameLog_Recordf && firstForMat)
     {
-        s_drawDiagLogged++;
+        if(diagUnlit) s_drawDiagLoggedUnlit++; else s_drawDiagLoggedLit++;
         const pglTextureEnv* env = ((pglMat*)material)->GetTexEnv();
         GLint prog = 0, bind0 = 0, bind1 = 0, active = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &prog);

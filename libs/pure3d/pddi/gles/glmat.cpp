@@ -17,7 +17,7 @@
 // material cache. Log NULL-texture passes (capped) to the gamelog.
 extern "C" __attribute__((weak)) void GameLog_Recordf(const char* tag, const char* fmt, ...);
 static int s_nullTexDiag = 0;
-static unsigned s_nullSeenUid[4096]; // round 41 dedup
+static unsigned long s_nullSeenMat[4096]; // round 42: dedup by mat ptr, uid churns
 
 pddiShadeColourTable pglMat::colourTable[] = 
 {
@@ -295,14 +295,15 @@ void pglMat::SetDevPass(unsigned pass)
     {
         unsigned uid = GetUID();
         bool seen = false;
-        if(uid)
+        unsigned long matKey = (unsigned long)this >> 4;
+        if(matKey)
         {
-            unsigned slot = (uid * 2654435761u) & 4095;
+            unsigned slot = (unsigned)(matKey * 2654435761ul >> 16) & 4095;
             for(int k = 0; k < 4096; k++)
             {
                 unsigned t = (slot + k) & 4095;
-                if(s_nullSeenUid[t] == uid) { seen = true; break; }
-                if(s_nullSeenUid[t] == 0) { s_nullSeenUid[t] = uid; break; }
+                if(s_nullSeenMat[t] == matKey) { seen = true; break; }
+                if(s_nullSeenMat[t] == 0) { s_nullSeenMat[t] = matKey; break; }
             }
         }
         if(!seen)
