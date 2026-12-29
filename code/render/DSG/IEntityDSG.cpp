@@ -95,6 +95,14 @@ IEntityDSG::IEntityDSG() :
 //========================================================================
 tShader* IEntityDSG::Process(tShader* pShader)
 {
+    // Round 46: Lucas mods author translucency on the shader
+    // (HasTranslucency) while the entity chunk HasAlpha is 0
+    // (m7 glowbox/fire, m4 barrier). Loaders only read HasAlpha,
+    // so these drew in the opaque pass sorted by shader UID:
+    // the smoke veil flickered clean/veiled as zones streamed
+    // and draw order flipped. Honour the authored shader flag.
+    if(pShader && pShader->mTranslucent)
+        mTranslucent = true;
 #ifndef WORLD_BUILDER
     if( mShaderName != "__none__" && 
         mShaderName != pShader->GetNameObject() )
