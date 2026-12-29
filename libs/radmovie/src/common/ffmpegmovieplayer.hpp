@@ -29,6 +29,8 @@
 
 
 #include <al.h>
+#include <cstdint>
+#include <vector>
 #include <radtime.hpp>
 #include <radmovie2.hpp>
 #include <radlinkedclass.hpp>
@@ -148,6 +150,11 @@ class radMoviePlayer
         // 1024x1024 render-strategy tile (see Load).
         int m_OutputWidth;
         int m_OutputHeight;
+        // Round 38: sws_scale writes into this positive-stride
+        // buffer; rows are then copied into the tile, whose Lock
+        // pitch is negative (bits points at the last row).
+        std::vector<uint8_t> m_ScaleBuffer;
+        bool m_LoggedDest;
 };
 
 #endif // ! RAD_MOVIEPLAYER_USE_BINK

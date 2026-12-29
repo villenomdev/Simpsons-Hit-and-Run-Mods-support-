@@ -35,6 +35,8 @@
 #include "audiodatasource.hpp"
 
 #include <vector>
+#include <cstring>
+#include <cstddef>
 
 
 #if defined(RAD_ANDROID)
@@ -139,7 +141,8 @@ radMoviePlayer::radMoviePlayer( void )
     m_ClockOffsetMs(0),
     m_RenderedFirstEarly(false),
     m_OutputWidth(0),
-    m_OutputHeight(0)
+    m_OutputHeight(0),
+    m_LoggedDest(false)
 {
     radTimeCreateStopwatch( &m_refIRadStopwatch, radTimeUnit_Millisecond, GetThisAllocator( ) );
 }
@@ -511,6 +514,7 @@ void radMoviePlayer::Load( const char * pVideoFileName, unsigned int audioTrackI
     m_ClockSynced = false;
     m_ClockOffsetMs = 0;
     m_RenderedFirstEarly = false;
+    m_LoggedDest = false;
 
     // default duration fallback based on stream FPS
     m_DefaultFrameDurationMs = 33; // default ~30fps
@@ -829,17 +833,53 @@ void radMoviePlayer::Service( void ) {
                             memcpy( pDest, m_pVideoFrame->data[2], m_pVideoFrame->linesize[2] * m_pVideoFrame->height / 2 );
 #else
 
-                            // If one of these copies fail, we'll have to skip this frame
-                            // and not iterate the loop
-                            // Round 37: never scale into a destination
-                            // smaller than the capped output frame.
-                            if (dest.m_pDest && dest.m_Width >= (unsigned int)m_OutputWidth &&
+                            // Round 38: the tile Lock pitch is NEGATIVE
+                            // (bits points at the last texture row, pitch
+                            // -4096 for the 1024 tile). Build 135 crashed
+                            // inside libswscale (NEON hScale, PC at
+                            // exec+0x42f0) scaling 1280x720 straight into
+                            // that bottom-up destination, and the round 37
+                            // guard compared the signed pitch against
+                            // +output*4. Scale into our own positive-stride
+                            // buffer instead, then copy rows into the tile
+                            // honouring its signed pitch. This also keeps
+                            // vanilla-size movies on the same safe path.
+                            int destPitchAbs = dest.m_DestPitch < 0 ? -dest.m_DestPitch : dest.m_DestPitch;
+                            bool scaled = false;
+                            if (dest.m_pDest && m_OutputWidth > 0 && m_OutputHeight > 0 &&
+                                dest.m_Width >= (unsigned int)m_OutputWidth &&
                                 dest.m_Height >= (unsigned int)m_OutputHeight &&
-                                dest.m_DestPitch >= m_OutputWidth * 4 &&
-                                sws_scale(m_pSwsCtx,
-                                          m_pVideoFrame->data, m_pVideoFrame->linesize,
-                                          dest.m_SrcPosY, m_pVideoFrame->height - dest.m_SrcPosY,
-                                          &pDest, &dest.m_DestPitch) >= 0)
+                                destPitchAbs >= m_OutputWidth * 4)
+                            {
+                                int bufPitch = m_OutputWidth * 4;
+                                size_t bufSize = (size_t)bufPitch * (size_t)m_OutputHeight;
+                                if (m_ScaleBuffer.size() < bufSize)
+                                    m_ScaleBuffer.resize(bufSize);
+                                uint8_t* bufDest = m_ScaleBuffer.data();
+                                if (sws_scale(m_pSwsCtx,
+                                              m_pVideoFrame->data, m_pVideoFrame->linesize,
+                                              dest.m_SrcPosY, m_pVideoFrame->height - dest.m_SrcPosY,
+                                              &bufDest, &bufPitch) >= 0)
+                                {
+                                    for (int row = 0; row < m_OutputHeight; row++)
+                                    {
+                                        memcpy(pDest + (ptrdiff_t)row * dest.m_DestPitch,
+                                               m_ScaleBuffer.data() + (size_t)row * bufPitch,
+                                               (size_t)m_OutputWidth * 4);
+                                    }
+                                    scaled = true;
+                                }
+#ifdef RAD_ANDROID
+                                if (!m_LoggedDest)
+                                {
+                                    m_LoggedDest = true;
+                                    if (GameLog_Recordf) GameLog_Recordf("Movie", "[Movie] dest %ux%u pitch=%d output %dx%d scaled=%d",
+                                        dest.m_Width, dest.m_Height, dest.m_DestPitch,
+                                        m_OutputWidth, m_OutputHeight, scaled ? 1 : 0);
+                                }
+#endif
+                            }
+                            if (scaled)
 #endif
                             {
                                 AVRational tb = m_pFormatCtx->streams[m_VideoTrackIndex]->time_base;
