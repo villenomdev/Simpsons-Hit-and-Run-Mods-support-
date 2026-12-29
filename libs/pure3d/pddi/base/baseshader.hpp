@@ -103,6 +103,8 @@ public:
 
 #else
     bool IsCurrent(void) { return ((uid == currentUID) && (GetPasses() == 1)); }
+    unsigned GetUID(void) { return uid; }
+    static unsigned GetCurrentUID(void) { return currentUID; }
     // number of passes this material requires, must be overloaded in derived class
     virtual int  GetPasses(void) = 0;
 
