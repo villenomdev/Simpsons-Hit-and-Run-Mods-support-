@@ -41,7 +41,6 @@
 #include <mission/statepropcollectible.h>
 #include <memory/srrmemory.h>
 
-#include <debug/gamelog.h>
 #include <mission/gameplaymanager.h>
 #include <render/Particles/particlemanager.h>
 #include <radmath/util.hpp>
@@ -1338,6 +1337,8 @@ void GeometryVehicle::DisplayShadow( BlobShadowParams* BlobParams )
     blobShader->SetInt( PDDI_SP_ISLIT, 0 );
     blobShader->SetInt( PDDI_SP_ALPHATEST, 0 );
     blobShader->SetInt( PDDI_SP_SHADEMODE, PDDI_SHADE_GOURAUD );
+    blobShader->SetTexture( PDDI_SP_BASETEX, 0 ); // round 46 shared-shader hygiene
+    blobShader->SetInt( PDDI_SP_TEXTUREEXPECTED, 0 );
     pddiPrimStream* blob = p3d::pddi->BeginPrims( blobShader, PDDI_PRIM_TRIANGLES, PDDI_V_C, 6 * NumPoints );
 	for( int i = 0; i < NumPoints * 2; ++i )
 	{
@@ -1502,6 +1503,8 @@ void GeometryVehicle::DisplayLights( const HeadLightParams& LightParams )
     lightShader->SetInt( PDDI_SP_ISLIT, 0 );
     lightShader->SetInt( PDDI_SP_ALPHATEST, 0 );
     lightShader->SetInt( PDDI_SP_SHADEMODE, PDDI_SHADE_GOURAUD );
+    lightShader->SetTexture( PDDI_SP_BASETEX, 0 ); // round 46 shared-shader hygiene
+    lightShader->SetInt( PDDI_SP_TEXTUREEXPECTED, 0 );
 
     // Center light.
     pddiPrimStream* light = p3d::pddi->BeginPrims( lightShader, PDDI_PRIM_TRISTRIP, PDDI_V_C, ( NumPoints << 1 ) + 1 );
@@ -1984,31 +1987,14 @@ bool GeometryVehicle::GetArt( const char* name)
     tCompositeDrawable* master = p3d::find<tCompositeDrawable>(name);
 	rTuneAssert( master != NULL );
 
+#ifndef FINAL
     if (master == NULL)
     {
-        // Custom/mod cars whose model was never preloaded (missing
-        // LoadDisposableCar/LoadP3DFile, or a name the vanilla game does
-        // not know) used to crash here on master->Clone(). Log the name
-        // so the gamelog pinpoints it, and fall back to a known car body
-        // so the mission can continue.
-        GameLog_Recordf( "GeometryVehicle",
-                         "GetArt: no composite drawable for vehicle '%s' "
-                         "(model not loaded?), falling back to a default car body",
-                         name );
-        master = p3d::find<tCompositeDrawable>( "wiggu_v" );
-        if( master == NULL )
-        {
-            master = p3d::find<tCompositeDrawable>( "cPolice" );
-        }
-        if( master == NULL )
-        {
-            master = p3d::find<tCompositeDrawable>( "famil_v" );
-        }
-        if( master == NULL )
-        {
-            return false;
-        }
+        char buffer [255];
+        sprintf(buffer,"Script  ERROR: Can't Find Vehicle:%s Make sure you loaded it!\n",name);
+        rTuneAssertMsg(0,buffer);
     }
+#endif
 
     mCompositeDrawable = master->Clone();
 
