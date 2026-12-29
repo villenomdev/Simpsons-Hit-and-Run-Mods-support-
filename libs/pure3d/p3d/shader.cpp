@@ -65,6 +65,11 @@ void tShader::SetTextureByName(unsigned paramName, const char* texName, tTexture
 {
     void* bound = (v && v->GetTexture()) ? (void*)v->GetTexture() : NULL;
     shader->SetTexture(paramName, (pddiTexture*)bound);
+    // Round 45: mark materials that named a texture which did not
+    // resolve, so GLES can hide only those (missing video texture
+    // glowbox) and leave legitimately untextured translucent prims
+    // (blob shadows, fades, headlight glow) on the colour program.
+    shader->SetInt(PDDI_SP_TEXTUREEXPECTED, (!bound && texName && texName[0]) ? 1 : 0);
     // Round 35: record only misses. Round 34 revalidated every bound
     // texture and swapped duplicates based on current-section state;
     // build 132 showed that churn (76 swaps) and manufactured NULLs,
@@ -98,6 +103,7 @@ void tShader::ResolvePendingTextures(void) const
         {
             SHADER_DIAG("[Shader] late-bound texture '%s'", pendingTextures[i].name);
             shader->SetTexture(pendingTextures[i].param, (pddiTexture*)current);
+            shader->SetInt(PDDI_SP_TEXTUREEXPECTED, 0); // round 45
             pendingTextures[i].bound = current;
         }
     }
