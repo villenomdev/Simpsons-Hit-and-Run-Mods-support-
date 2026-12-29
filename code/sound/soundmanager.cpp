@@ -1407,6 +1407,15 @@ void SoundManager::StopAndDumpNISSound( radKey32 NISSoundID )
 //=============================================================================
 void SoundManager::StopForMovie()
 {
+    // Round 39: re-issue the pause even if the flag is already set.
+    // The flag can outlive a previous movie (FMVPlayer::Stop early
+    // return) while gameplay music resumed by other events; the old
+    // no-op then left IsStoppedForMovie() false forever.
+    if ( m_stoppedForMovie && !m_isMuted )
+    {
+        m_musicPlayer->StopForMovie();
+        m_pSoundRenderMgr->GetPlayerManager()->PausePlayers();
+    }
     if ( !m_stoppedForMovie )
     {
         if( m_isMuted )
