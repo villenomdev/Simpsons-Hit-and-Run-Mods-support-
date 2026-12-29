@@ -11,6 +11,23 @@
 #include "p3d/texture.hpp"
 #include <string.h>
 
+// Round 33: p3d::printf is a no-op in release, so round 32's shader
+// diagnostics never reached gamelog.txt on device. Route them through
+// the game's diagnostic log (extern "C" in code/debug/gamelog.cpp,
+// same libmain.so). Capped so a broken mod cannot flood the log.
+extern "C" void GameLog_Recordf(const char* tag, const char* fmt, ...);
+static int s_shaderDiagCount = 0;
+#define SHADER_DIAG(...) do { if(s_shaderDiagCount < 200) { s_shaderDiagCount++; \
+    GameLog_Recordf("Shader", __VA_ARGS__); } } while(0)
+
+// Round 33: accept only textures that actually have a pddi texture,
+// so an empty same-named shadow cannot block the real one.
+static bool AcceptUsableTexture(IRefCount* obj, void*)
+{
+    tTexture* tex = static_cast<tTexture*>(obj);
+    return tex && tex->GetTexture() != NULL;
+}
+
 tShader::tShader() : nPendingTextures(0), pendingRetryCounter(0)
 {
     shader = p3d::device->NewShader("simple");
@@ -56,11 +73,12 @@ void tShader::ResolvePendingTextures(void) const
     int i = 0;
     while(i < nPendingTextures)
     {
-        tTexture* tex = p3d::findAllSections<tTexture>(pendingTextures[i].name);
+        tTexture* tex = p3d::findAllSections<tTexture>(pendingTextures[i].name,
+                                                       &AcceptUsableTexture, NULL);
         if(tex && tex->GetTexture())
         {
             shader->SetTexture(pendingTextures[i].param, tex->GetTexture());
-            p3d::printf("[Shader] late-bound texture '%s'\n", pendingTextures[i].name);
+            SHADER_DIAG("[Shader] late-bound texture '%s'", pendingTextures[i].name);
             pendingTextures[i] = pendingTextures[nPendingTextures - 1];
             nPendingTextures--;
         }
@@ -227,17 +245,28 @@ tEntity* tShaderLoader::LoadObject(tChunkFile* f, tEntityStore* store)
                         foundEvilChainlink = true;
                     }
 
+                    if(tex && !tex->GetTexture())
+                    {
+                        // Round 33: empty shadow - look for a usable
+                        // same-named texture in any section.
+                        tTexture* usable = p3d::findAllSections<tTexture>(
+                            texName, &AcceptUsableTexture, NULL);
+                        if(usable)
+                            tex = usable;
+                    }
                     if(!tex)
                     {
                         // e.g. EnvMap.bmp reflection map not in inventory yet:
                         // material renders without reflection (flat/grey paint).
                         // Round 32: no longer permanent - SetTextureByName
                         // late-binds it once it reaches the inventory.
-                        p3d::printf("[Shader] texture '%s' for shader '%s' not found (late binding)\n", texName, name);
+                        SHADER_DIAG("[Shader] texture '%s' for shader '%s' not found in '%s' (late binding)",
+                                    texName, name, f->GetFilename());
                     }
                     else if(!tex->GetTexture())
                     {
-                        p3d::printf("[Shader] texture '%s' for shader '%s' found but empty (late binding)\n", texName, name);
+                        SHADER_DIAG("[Shader] texture '%s' for shader '%s' found but empty in '%s' (late binding)",
+                                    texName, name, f->GetFilename());
                     }
                     shader->SetTextureByName(param, texName, tex);
                 }

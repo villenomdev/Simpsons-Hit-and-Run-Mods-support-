@@ -31,7 +31,11 @@ public:
     virtual void Display() = 0;
 
     void SetShader(tShader *);
-    tShader *GetShader()            { return mShader; }
+    // Round 33: if the loader could not resolve the shader by name it
+    // substitutes an untextured "error" shader; remember the name and
+    // retry resolution on draw instead of rendering white forever.
+    void SetPendingShaderName(const char* name);
+    tShader *GetShader();
 
     pddiPrimType GetPrimType()      { return mPrimType; }
     void SetPrimType(pddiPrimType pt) { mPrimType = pt; }
@@ -49,6 +53,8 @@ public:
 
 protected:
     tShader     *mShader;
+    char         mPendingShaderName[128];
+    unsigned     mPendingShaderRetry;
     pddiPrimType mPrimType;
     unsigned int mVertexFormat;
     unsigned int mVertexCount;
@@ -226,6 +232,7 @@ private:
     bool ParseHeader(tChunkFile *f, tEntityStore *store);
 
     tShader *mShader;
+    char mPendingShaderName[128];
     pddiPrimType mPrimType;
     int mVertexFormat;
     int mVertexCount;

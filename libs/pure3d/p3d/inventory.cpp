@@ -99,14 +99,25 @@ IRefCount* tInventory::Find(radLoadInventory::SafeCastBase& caster, const tUID u
 // render untextured white, while self-contained prop/car files were fine.
 IRefCount* tInventory::FindAllSections(radLoadInventory::SafeCastBase& caster, const tUID uid)
 {
+    return FindAllSections(caster, uid, NULL, NULL);
+}
+
+// Round 33: predicate variant. A same-named but unusable entity in an
+// earlier section (empty tTexture) must not shadow a usable one later;
+// round 32 returned the first match and late binding then re-found the
+// same empty shadow forever.
+IRefCount* tInventory::FindAllSections(radLoadInventory::SafeCastBase& caster, const tUID uid,
+                                       bool (*accept)(IRefCount*, void*), void* acceptData)
+{
     tEntity* obj = SearchSection(currentSection, caster, uid);
-    if(obj)
+    if(obj && (!accept || accept(obj, acceptData)))
         return obj;
     for(unsigned i = 0; i < nSection; i++)
     {
         if(i == currentSection)
             continue;
-        if((obj = SearchSection(i, caster, uid)))
+        if((obj = SearchSection(i, caster, uid)) &&
+           (!accept || accept(obj, acceptData)))
             return obj;
     }
     return NULL;

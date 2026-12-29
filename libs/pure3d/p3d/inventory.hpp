@@ -50,6 +50,11 @@ public:
     // file is parsing (round 32: zone shaders referencing TERRA textures
     // bound NULL and terrain/buildings rendered white).
     IRefCount* FindAllSections(radLoadInventory::SafeCastBase& c, const tUID uid);
+    // Round 33: same search, but skip candidates the caller rejects
+    // (e.g. a same-named tTexture with no pddi texture shadowing the
+    // real one in a later section). accept==NULL means accept first.
+    IRefCount* FindAllSections(radLoadInventory::SafeCastBase& c, const tUID uid,
+                               bool (*accept)(IRefCount*, void*), void* acceptData);
 
     bool TestCollision(tEntity* obj);
     virtual void Remove(IRefCount* obj);

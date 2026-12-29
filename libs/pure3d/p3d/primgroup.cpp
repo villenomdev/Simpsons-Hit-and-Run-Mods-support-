@@ -65,13 +65,49 @@ bool IsVertexShader( tShader *shader )
 #endif
 
 tPrimGroup::tPrimGroup(int nVertex) :
-    mShader(NULL), 
-    mPrimType(PDDI_PRIM_TRIANGLES), 
+    mShader(NULL),
+    mPendingShaderRetry(0),
+    mPrimType(PDDI_PRIM_TRIANGLES),
     mVertexCount(nVertex),
     instanceCount(0),
     instanceSize(0)
 {
-    //
+    mPendingShaderName[0] = '\0';
+}
+
+// Round 33: see primgroup.hpp. p3d::printf is a no-op in release, so
+// diagnostics go through the game log (same libmain.so), capped.
+extern "C" void GameLog_Recordf(const char* tag, const char* fmt, ...);
+static int s_primGroupDiagCount = 0;
+#define PG_DIAG(...) do { if(s_primGroupDiagCount < 200) { s_primGroupDiagCount++; \
+    GameLog_Recordf("Shader", __VA_ARGS__); } } while(0)
+
+void tPrimGroup::SetPendingShaderName(const char* name)
+{
+    if(name && name[0])
+    {
+        strncpy(mPendingShaderName, name, sizeof(mPendingShaderName) - 1);
+        mPendingShaderName[sizeof(mPendingShaderName) - 1] = '\0';
+    }
+    else
+    {
+        mPendingShaderName[0] = '\0';
+    }
+}
+
+tShader* tPrimGroup::GetShader()
+{
+    if(mPendingShaderName[0] && ((++mPendingShaderRetry & 31) == 0))
+    {
+        tShader* found = p3d::findAllSections<tShader>(mPendingShaderName);
+        if(found)
+        {
+            PG_DIAG("[Shader] primgroup late-bound shader '%s'", mPendingShaderName);
+            tRefCounted::Assign(mShader, found);
+            mPendingShaderName[0] = '\0';
+        }
+    }
+    return mShader;
 }
 
 tPrimGroup::~tPrimGroup()
@@ -129,7 +165,7 @@ tPrimGroupOptimised::~tPrimGroupOptimised()
 void tPrimGroupOptimised::Display()
 {
     P3DASSERT(mBuffer);
-    pddiShader* shader = mShader->GetShader();
+    pddiShader* shader = GetShader()->GetShader();
 
 #ifdef RAD_PS2
     bool refractionShadersInUse = ps2RefractionShader::RefractionShadersLoaded();
@@ -276,7 +312,7 @@ void tPrimGroupStreamed::Display()
 #endif
 
     for( int i = 0; i < numPasses;  ++i ){     
-        pddiPrimStream* stream = p3d::pddi->BeginPrims(mShader->GetShader(), mPrimType, vertexFormat, (mIndexCount > 0) ? mIndexCount : mVertexList->GetNumVertices(), i );
+        pddiPrimStream* stream = p3d::pddi->BeginPrims(GetShader()->GetShader(), mPrimType, vertexFormat, (mIndexCount > 0) ? mIndexCount : mVertexList->GetNumVertices(), i );
 
         Display(stream);
 
@@ -613,7 +649,7 @@ void tPrimGroupSkinnedPC::Display(void)
 
 	}
 	//buffer rendering
-	p3d::pddi->DrawPrimBuffer(mShader->GetShader(), mBuffer);
+	p3d::pddi->DrawPrimBuffer(GetShader()->GetShader(), mBuffer);
 
 }
 
@@ -1026,11 +1062,12 @@ void tPrimGroupStreamed::NonIndexedDisplay(pddiPrimStream* stream)
 // Default constructor
 //
 //
-tPrimGroupLoader::tPrimGroupLoader(void) 
-: 
+tPrimGroupLoader::tPrimGroupLoader(void)
+:
 mShader(NULL),
 mVertexFormatMask(0xFFFFFFFF)
 {
+    mPendingShaderName[0] = '\0';
 }
 
 //*******************************************************
@@ -1062,6 +1099,7 @@ bool tPrimGroupLoader::ParseHeader(tChunkFile *f, tEntityStore *store)
     tRefCounted::Release(mShader);
     mShader = p3d::find<tShader>(store, ShaderName);
 
+    mPendingShaderName[0] = '\0';
     if(mShader)
     {
         mShader->AddRef();
@@ -1069,9 +1107,15 @@ bool tPrimGroupLoader::ParseHeader(tChunkFile *f, tEntityStore *store)
     else
     {
         //
-        // Allocate an error shader if shader isnt found
+        // Allocate an error shader if shader isnt found.
+        // Round 33: remember the name so the primgroup can late-bind
+        // the real shader on draw; previously this rendered white
+        // forever and round 32's texture late binding never saw it.
         //
-        p3d::printf("warning : shader \"%s\" not found during primgroup load\n", ShaderName);
+        PG_DIAG("[Shader] primgroup shader '%s' not found in '%s' (late binding)",
+                ShaderName, f->GetFilename());
+        strncpy(mPendingShaderName, ShaderName, sizeof(mPendingShaderName) - 1);
+        mPendingShaderName[sizeof(mPendingShaderName) - 1] = '\0';
         mShader = new tShader("error");
         mShader->AddRef();
     }
@@ -1116,6 +1160,7 @@ tPrimGroup* tPrimGroupLoader::LoadPCSkin(tChunkFile* f, tEntityStore* store, rmt
     }
 
     primGroup->SetShader(mShader);
+    primGroup->SetPendingShaderName(mPendingShaderName);
     primGroup->SetPrimType(mPrimType);
     primGroup->SetVertexFormat(mVertexFormat);
 
@@ -1378,6 +1423,7 @@ tPrimGroup* tPrimGroupLoader::LoadStreamed(tChunkFile* f, tEntityStore* store, r
     }
 
     primGroup->SetShader(mShader);
+    primGroup->SetPendingShaderName(mPendingShaderName);
     primGroup->SetPrimType(mPrimType);
     primGroup->SetVertexFormat(mVertexFormat);
 
@@ -1619,6 +1665,7 @@ tPrimGroup*  tPrimGroupLoader::Load(tChunkFile *f, tEntityStore *store, rmt::Mat
     bool primBufferInitialized = false;
     
     primGroup->SetShader(mShader);
+    primGroup->SetPendingShaderName(mPendingShaderName);
     primGroup->SetPrimType(mPrimType);
     primGroup->SetVertexFormat(mVertexFormat);
 

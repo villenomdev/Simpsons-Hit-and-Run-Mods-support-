@@ -159,6 +159,19 @@ namespace p3d
                     ->FindAllSections(foo, tname.GetUID());
     }
 
+    // Round 33: predicate variant (skip unusable same-named entities).
+    template <class T> inline T* findAllSections(const char* name,
+                                                 bool (*accept)(IRefCount*, void*),
+                                                 void* acceptData)
+    {
+        tName tname = name;
+        if( tname.GetUID() == tName::MakeUID("") || tname.GetUID() == tName::MakeUID("NO_NAME_TEXT") )
+            return NULL;
+        radLoadInventory::SafeCast<T> foo;
+        return (T*)tPlatform::GetPlatform()->GetActiveContext()->GetInventory()
+                    ->FindAllSections(foo, tname.GetUID(), accept, acceptData);
+    }
+
     template <class T> inline T* find(const tUID uid)
     {
         return find<T>(tPlatform::GetPlatform()->GetActiveContext()->GetInventory(), uid);
