@@ -344,28 +344,32 @@ class radRefCount : public radObject
         CLASSTRACKER_DESTROY( radRefCount );
     }
 
+    // Round 41: AddRef/Release run on both the radLoad thread
+    // (parsing zones while gameplay runs) and the main thread
+    // (dumping zones). A plain int lost updates under that race,
+    // which can free a shared texture early. Atomic builtins keep
+    // the same semantics without a lock.
     void Implement_AddRef( void )
     {
-        rAssert( m_RefCount < MAX_REFCOUNT );
-        m_RefCount++;
+        int n = __atomic_add_fetch(&m_RefCount, 1, __ATOMIC_ACQ_REL);
+        rAssert( n > 0 && n < MAX_REFCOUNT );
     }
 
     void Implement_Release( void )
     {
-        rAssert( m_RefCount > 0 && m_RefCount <  MAX_REFCOUNT );
-        m_RefCount--;
-        if (m_RefCount == 0 )
+        int n = __atomic_sub_fetch(&m_RefCount, 1, __ATOMIC_ACQ_REL);
+        rAssert( n >= 0 && n < MAX_REFCOUNT );
+        if (n == 0 )
         {
-			// Must avoid recursive destruction, set refcount to some high
-			// value.
-
-			m_RefCount = MAX_REFCOUNT / 2;
+            // Must avoid recursive destruction, set refcount to
+            // some high value.
+            __atomic_store_n(&m_RefCount, MAX_REFCOUNT / 2, __ATOMIC_RELEASE);
 
             delete this;
         }
     }
 
-	int GetRefCount ( void ) { return m_RefCount; }
+    int GetRefCount ( void ) { return __atomic_load_n(&m_RefCount, __ATOMIC_ACQUIRE); }
     
     private:
     
