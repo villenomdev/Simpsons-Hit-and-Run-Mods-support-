@@ -859,7 +859,7 @@ void GameplayManager::PlaceVehicleAtLocatorName( Vehicle* vehicle,
         char outputbuffer [255];
         if (loc == NULL)
         {
-            sprintf(outputbuffer,"Error:Locator %s cannot be found, Make sure its loaded!\n",locatorName ? locatorName : "NULL");
+            snprintf(outputbuffer,sizeof(outputbuffer),"Error:Locator %s cannot be found, Make sure its loaded!\n",locatorName ? locatorName : "NULL");
             rTuneAssertMsg(0,outputbuffer);
         }
     #endif
@@ -1133,7 +1133,7 @@ Vehicle* GameplayManager::AddMissionVehicle(const char* vehiclename, const char*
                 }
             }
             
-            strcpy(mMissionVehicleSlots[i].name, vehiclename);
+            strncpy(mMissionVehicleSlots[i].name, vehiclename, sizeof(mMissionVehicleSlots[i].name)-1); mMissionVehicleSlots[i].name[sizeof(mMissionVehicleSlots[i].name)-1]=0;
             
             mMissionVehicleSlots[i].vehicle->AddRef();
 
@@ -2531,7 +2531,7 @@ void GameplayManager::SetCurrentMission( int index )
             {
                 //Create the filename
                 char filename[128];
-                sprintf( filename, "art\\cars\\%s.p3d", mDefaultLevelVehicleName );
+                snprintf( filename, sizeof(filename), "art\\cars\\%s.p3d", mDefaultLevelVehicleName );
                 const char* argv[] = { "", filename, mDefaultLevelVehicleName, "DEFAULT" };
                 MissionScriptLoader::LoadDisposableCar( 4, argv );
             }
@@ -2923,7 +2923,7 @@ int GameplayManager::CreateChaseManager(const char* hostvehiclename, const char*
 		if (strcmp(m_ChaseManager_Array[i].hostvehicle,"NULL") == 0 && m_ChaseManager_Array[i].mp_chasemanager==NULL)
 		{
 			//found an empty slot make the chasemanager and return 0
-			strcpy(m_ChaseManager_Array[i].hostvehicle,hostvehiclename);
+			strncpy(m_ChaseManager_Array[i].hostvehicle,hostvehiclename,sizeof(m_ChaseManager_Array[i].hostvehicle)-1); m_ChaseManager_Array[i].hostvehicle[sizeof(m_ChaseManager_Array[i].hostvehicle)-1]=0;
 			m_ChaseManager_Array[i].mp_chasemanager=new (GMA_LEVEL_OTHER) ChaseManager();
 			
 			m_ChaseManager_Array[i].mp_chasemanager->RegisterModel(hostvehiclename,spawnrate);
@@ -3154,7 +3154,7 @@ void GameplayManager::SetPostLevelFMV( const char* FileName )
     }
     else
     {
-        strcpy( mPostLevelFMV, FileName );
+        strncpy( mPostLevelFMV, FileName, sizeof(mPostLevelFMV)-1 ); mPostLevelFMV[sizeof(mPostLevelFMV)-1]=0;
     }
 }
 

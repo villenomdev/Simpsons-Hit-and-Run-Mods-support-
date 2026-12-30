@@ -87,7 +87,7 @@ public:
 	struct ChaseManagerStruct
 	{
 		ChaseManager* mp_chasemanager;
-		char hostvehicle [16];
+		char hostvehicle [64];
         char hostvehiclefilename[64];
 	};
 
@@ -491,7 +491,7 @@ protected:
 
     GameTypeEnum mGameType;
 
-    char mPostLevelFMV[ 13 ]; // Force 8.3 naming.
+    char mPostLevelFMV[ 64 ]; // mods may use longer FMV names
     bool mIrisClosed : 1;
     bool mFadedToBlack : 1;
     bool mWaitingOnFMV : 1;

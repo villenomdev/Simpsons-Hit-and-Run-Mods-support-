@@ -795,9 +795,9 @@ void MissionScriptLoader::InitLevelPlayerVehicle( int argc, const char** argv )
 {
     char locator[64], vehicleName[64], confile[64], slot[64];
     GameplayManager::eCarSlots eslot = GameplayManager::eDefaultCar;
-    strcpy( vehicleName, argv[ 1 ]);
-    strcpy( locator, argv[ 2 ]);
-    strcpy(slot,argv[3]);
+    strncpy( vehicleName, argv[ 1 ], sizeof(vehicleName)-1 ); vehicleName[sizeof(vehicleName)-1]=0;
+    strncpy( locator, argv[ 2 ], sizeof(locator)-1 ); locator[sizeof(locator)-1]=0;
+    strncpy( slot, argv[3], sizeof(slot)-1 ); slot[sizeof(slot)-1]=0;
 
     
     //determining which slot init on. 
@@ -827,7 +827,7 @@ void MissionScriptLoader::InitLevelPlayerVehicle( int argc, const char** argv )
         
         if(argc == 5)
         {
-            strcpy( confile, argv[ 4 ]);
+            strncpy( confile, argv[ 4 ], sizeof(confile)-1 ); confile[sizeof(confile)-1]=0;
             vehicle = GetGameplayManager()->AddLevelVehicle( vehicleName,eslot, confile );
         }
         else
@@ -864,12 +864,12 @@ void MissionScriptLoader::InitLevelPlayerVehicle( int argc, const char** argv )
     if ( eslot == GameplayManager::eDefaultCar )
     {
         //Save this as the default level data.
-        strcpy( GetGameplayManager()->mDefaultLevelVehicleName, vehicleName );
+        strncpy( GetGameplayManager()->mDefaultLevelVehicleName, vehicleName, 63 ); GetGameplayManager()->mDefaultLevelVehicleName[63]=0;
         if ( argc == 5 )
         {
-            strcpy( GetGameplayManager()->mDefaultLevelVehicleConfile, confile );
+            strncpy( GetGameplayManager()->mDefaultLevelVehicleConfile, confile, 63 ); GetGameplayManager()->mDefaultLevelVehicleConfile[63]=0;
         }
-        strcpy( GetGameplayManager()->mDefaultLevelVehicleLocator, locator );
+        strncpy( GetGameplayManager()->mDefaultLevelVehicleLocator, locator, 63 ); GetGameplayManager()->mDefaultLevelVehicleLocator[63]=0;
     }
 
 }
@@ -887,9 +887,9 @@ void MissionScriptLoader::InitLevelPlayerVehicle( int argc, const char** argv )
 void MissionScriptLoader::PlacePlayerCar( int argc, const char** argv )
 {
     char locator[64], vehicleName[64];
-    strcpy( vehicleName, argv[ 1 ]);
+    strncpy( vehicleName, argv[ 1 ], sizeof(vehicleName)-1 ); vehicleName[sizeof(vehicleName)-1]=0;
 
-    strcpy( locator, argv[ 2 ]);    
+    strncpy( locator, argv[ 2 ], sizeof(locator)-1 ); locator[sizeof(locator)-1]=0;    
     
     Vehicle* vehicle = NULL;
     
@@ -962,7 +962,7 @@ void MissionScriptLoader::AddPurchaseCarReward( int argc, const char** argv )
 
     //We use people for cars.
     char uniqueName[64];
-    sprintf(uniqueName, "reward_%s", argv[2]);
+    snprintf( uniqueName, sizeof(uniqueName), "reward_%s", argv[2]);
 
     Character* c = GetCharacterManager()->AddCharacterDeferedLoad( CharacterManager::NPC, uniqueName, argv[2], argv[3], argv[4] );
     if ( c != NULL )
@@ -1043,8 +1043,8 @@ void MissionScriptLoader::CreateChaseManager(int argc, const char** argv)
 	char confile [64];
 	int spawnrate =0;
 
-	strcpy(vehiclename,argv[1]);
-	strcpy(confile,argv[2]);
+	strncpy( vehiclename, argv[1], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
+	strncpy( confile, argv[2], sizeof(confile)-1 ); confile[sizeof(confile)-1]=0;
 	spawnrate = atoi(argv[3]);
 	
 	if ( GetGameplayManager()->CreateChaseManager(vehiclename,confile,spawnrate) != 0)
@@ -1074,7 +1074,7 @@ void MissionScriptLoader::SetChaseSpawnRate (int argc, const char** argv)
 	ChaseManager* p_chasemanager = NULL;
 
 
-	strcpy(vehiclename,argv[1]);
+	strncpy( vehiclename, argv[1], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
 	num_cars = atoi(argv[2]);
 	
 	spInstance->mpStage->SetChaseSpawnRate(vehiclename,num_cars);
@@ -1096,7 +1096,7 @@ void MissionScriptLoader::KillAllChaseAI(int argc, const char** argv)
 
 	char vehiclename [64];
 	ChaseManager* p_chasemanager = NULL;
-	strcpy(vehiclename,argv[1]);
+	strncpy( vehiclename, argv[1], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
 	p_chasemanager=GetGameplayManager()->GetChaseManager(vehiclename);
 	rAssert(p_chasemanager);
 	p_chasemanager->DisableAllActiveVehicleAIs();
@@ -1120,6 +1120,7 @@ void MissionScriptLoader::KillAllChaseAI(int argc, const char** argv)
 void MissionScriptLoader::AddMission( int argc, const char** argv )
 {
     int index = GetGameplayManager()->GetNumMissions();
+    if( index < 0 || index + 1 >= GameplayManager::MAX_MISSIONS ) { return; }
     
     spInstance->mMissionHeap = GetGameplayManager()->GetMissionHeap( index );
 
@@ -1134,7 +1135,7 @@ MEMTRACK_PUSH_GROUP( "Mission" );
         Mission* sdPart = new Mission();
 
         char name[64];
-        sprintf( name, "%ssd", argv[ 1 ] );
+        snprintf( name, sizeof(name), "%ssd", argv[ 1 ] );
         sdPart->SetName( name );
         spInstance->mpStage = NULL;
 
@@ -1181,6 +1182,7 @@ MEMTRACK_POP_GROUP( "Mission" );
 //=============================================================================
 void MissionScriptLoader::AddBonusMission( int argc, const char** argv )
 {
+    if( GetGameplayManager()->GetNumBonusMissions() >= GameplayManager::MAX_BONUS_MISSIONS ) { return; }
     int index = GameplayManager::MAX_MISSIONS + GetGameplayManager()->GetNumBonusMissions();
 
     spInstance->mMissionHeap = GetGameplayManager()->GetMissionHeap( index );
@@ -1389,7 +1391,7 @@ void MissionScriptLoader::InitMissionPlayerVehicle( int argc, const char** argv 
     }
     else if(argc == 3)
     {
-        strcpy (confile, argv[2]);
+        strncpy(confile, argv[2], sizeof(confile)-1); confile[sizeof(confile)-1]=0;
         vehicle = GetVehicleCentral()->InitVehicle( argv[ 1 ], false, confile, VT_USER );
     }
     else
@@ -1451,7 +1453,7 @@ void MissionScriptLoader::SetMissionResetPlayerInCar( int argc, const char** arg
             "SetMissionResetPlayerInCar: locator '%s' not found", argv[ 1 ] );
 #ifdef RAD_DEBUG
         char error[256];
-        sprintf( error, "Can not find locator: %s\n", argv[ 1 ] );
+        snprintf( error, sizeof(error), "Can not find locator: %s\n", argv[ 1 ] );
         rDebugString( error );
 #endif
     }
@@ -2015,7 +2017,7 @@ void MissionScriptLoader::SetDialoguePositions( int argc, const char** argv )
     if ( !char1Pos )
     {
         char error[128];
-        sprintf( error, "Could not find %s for dialogue position\n", argv[1] );
+        snprintf( error, sizeof(error), "Could not find %s for dialogue position\n", argv[1] );
         rTuneAssertMsg( false, error );
     }
 #endif
@@ -2026,7 +2028,7 @@ void MissionScriptLoader::SetDialoguePositions( int argc, const char** argv )
     if ( !char2Pos )
     {
         char error[128];
-        sprintf( error, "Could not find %s for dialogue position\n", argv[2] );
+        snprintf( error, sizeof(error), "Could not find %s for dialogue position\n", argv[2] );
         rTuneAssertMsg( false, error );
     }
 #endif
@@ -2041,7 +2043,7 @@ void MissionScriptLoader::SetDialoguePositions( int argc, const char** argv )
         if ( !carPos )
         {
             char error[128];
-            sprintf( error, "Could not find %s for dialogue position\n", argv[3] );
+            snprintf( error, sizeof(error), "Could not find %s for dialogue position\n", argv[3] );
             rTuneAssertMsg( false, error );
         }
 #endif
@@ -2365,12 +2367,12 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
     char ainame[32];
     char confile[32];
 
-    strcpy( vehiclename, argv[ 1 ] );
-    strcpy( spawnname, argv[ 2 ] );
+    strncpy( vehiclename, argv[ 1 ], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
+    strncpy( spawnname, argv[ 2 ], sizeof(spawnname)-1 ); spawnname[sizeof(spawnname)-1]=0;
     
     if(argc >= 4)
     {
-        strcpy( ainame, argv[ 3 ] );
+        strncpy( ainame, argv[ 3 ], sizeof(ainame)-1 ); ainame[sizeof(ainame)-1]=0;
     }
     else
     {
@@ -2406,7 +2408,7 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
             if(strcmp(argv[4], "Missions\\level02\\M1Chase.con") == 0)
                 strcpy(confile, "Missions\\level02\\M1chase.con");
             else
-                strcpy(confile, argv[4]);
+                strncpy( confile, argv[4], sizeof(confile)-1 ); confile[sizeof(confile)-1]=0;
             vehicle = GetGameplayManager()->AddMissionVehicle(vehiclename, confile);                
             // this method will return a pointer if the vehicle already exists in the list of mission cars,
             // or it will allocate a new one             
@@ -2418,7 +2420,7 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
             if(strcmp(argv[4], "Missions\\level02\\M1Chase.con") == 0)
                 strcpy(confile, "Missions\\level02\\M1chase.con");
             else
-                strcpy(confile, argv[4]);
+                strncpy( confile, argv[4], sizeof(confile)-1 ); confile[sizeof(confile)-1]=0;
             vehicle = GetGameplayManager()->AddMissionVehicle(vehiclename, confile, argv[5]);                
             // this method will return a pointer if the vehicle already exists in the list of mission cars,
             // or it will allocate a new one             
@@ -2441,7 +2443,7 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
     /*
     if(argc == 5)
     {
-        strcpy(confile, argv[4]);
+        strncpy( confile, argv[4], sizeof(confile)-1 ); confile[sizeof(confile)-1]=0;
         vehicle = GetVehicleCentral()->InitVehicle( vehiclename, false, confile, VT_AI );
     }
     else
@@ -2463,7 +2465,7 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
         locator = p3d::find<CarStartLocator>( spawnname );
 #ifndef FINAL
         char error [255];
-        sprintf(error,"AddStageVehicle: Could not find the requested Car Start locator %s\n",spawnname);
+        snprintf( error, sizeof(error),"AddStageVehicle: Could not find the requested Car Start locator %s\n",spawnname);
         rTuneAssertMsg( locator != NULL,error);
 #endif
     }
@@ -2498,7 +2500,7 @@ MEMTRACK_PUSH_GROUP( "Mission - AI " );
 		else 
 		{	
 			char buffy[64];
-            sprintf( buffy, "Unknown AI vehicle type: %s", argv[ 3 ] );
+            snprintf( buffy, sizeof(buffy), "Unknown AI vehicle type: %s", argv[ 3 ] );
             rTuneAssertMsg( false, buffy );
         }
     }
@@ -2533,13 +2535,13 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
     char spawnname[32];
     char ainame[32];
     
-    strcpy( vehiclename, argv[ 1 ] );
-    strcpy( spawnname, argv[ 2 ] );
+    strncpy( vehiclename, argv[ 1 ], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
+    strncpy( spawnname, argv[ 2 ], sizeof(spawnname)-1 ); spawnname[sizeof(spawnname)-1]=0;
     
     
     if(argc >= 4)
     {
-        strcpy( ainame, argv[ 3 ] );
+        strncpy( ainame, argv[ 3 ], sizeof(ainame)-1 ); ainame[sizeof(ainame)-1]=0;
     }
     else
     {
@@ -2591,7 +2593,7 @@ MEMTRACK_PUSH_GROUP( "Mission - AI " );
         else
         {
             char buffy[64];
-            sprintf( buffy, "Unknown AI vehicle type: %s", argv[ 3 ] );
+            snprintf( buffy, sizeof(buffy), "Unknown AI vehicle type: %s", argv[ 3 ] );
             rTuneAssertMsg( false, buffy );
         }
     }
@@ -2629,12 +2631,12 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
     char spawnname[32];
     char ainame[32];
     
-    strcpy( vehiclename, argv[ 1 ] );
-    strcpy( spawnname, argv[ 2 ] );
+    strncpy( vehiclename, argv[ 1 ], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
+    strncpy( spawnname, argv[ 2 ], sizeof(spawnname)-1 ); spawnname[sizeof(spawnname)-1]=0;
     
     if(argc >= 4)
     {
-        strcpy( ainame, argv[ 3 ] );
+        strncpy( ainame, argv[ 3 ], sizeof(ainame)-1 ); ainame[sizeof(ainame)-1]=0;
     }
     else
     {
@@ -2658,7 +2660,7 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
     }
 
 #if (RAD_TUNE||RAD_DEBUG)
-    sprintf( errMsg, "ActivateVehicle: Cannot find vehicle called \"%s\"", vehiclename );
+    snprintf( errMsg, sizeof(errMsg), "ActivateVehicle: Cannot find vehicle called \"%s\"", vehiclename );
     rTuneAssertMsg( vehicle, errMsg );
 #endif
 
@@ -2681,14 +2683,14 @@ MEMTRACK_PUSH_GROUP( "Mission - Stage Vehicle" );
 			locator = p3d::find<CarStartLocator>( spawnname );
 
 #if (RAD_TUNE||RAD_DEBUG)
-            sprintf( errMsg, "ActivateVehicle: Could not find the requested Car Start locator \"%s\"", spawnname );
+            snprintf( errMsg, sizeof(errMsg), "ActivateVehicle: Could not find the requested Car Start locator \"%s\"", spawnname );
 			rTuneAssertMsg( locator, errMsg );
 #endif
 		}
     }
 
 #if (RAD_TUNE||RAD_DEBUG)
-    sprintf( errMsg, "ActivateVehicle: This command is invalid because no stage is active." );
+    snprintf( errMsg, sizeof(errMsg), "ActivateVehicle: This command is invalid because no stage is active." );
     rTuneAssertMsg( spInstance->mpStage, errMsg );
 #endif
 /*
@@ -2712,7 +2714,7 @@ MEMTRACK_PUSH_GROUP( "Mission - AI " );
         else
         {
             char buffy[64];
-            sprintf( buffy, "Unknown AI vehicle type: %s", argv[ 3 ] );
+            snprintf( buffy, sizeof(buffy), "Unknown AI vehicle type: %s", argv[ 3 ] );
             rTuneAssertMsg( false, buffy );
         }
     }
@@ -4133,7 +4135,7 @@ void MissionScriptLoader::SetVehicleAIParams( int argc, const char** argv )
 
     // parse the args
     char vehiclename[32];
-    strcpy( vehiclename, argv[1] );
+    strncpy( vehiclename, argv[1], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
 
     MissionStage::AIParams params;
     params.minShortcutSkill = atoi( argv[2] );
@@ -4143,12 +4145,12 @@ void MissionScriptLoader::SetVehicleAIParams( int argc, const char** argv )
     Vehicle* vehicle = spInstance->GetVehicleByName( vehiclename );
 
 #if (RAD_TUNE||RAD_DEBUG)
-    sprintf( errMsg, "SetVehicleAIParams: Cannot find vehicle called \"%s\"", vehiclename );
+    snprintf( errMsg, sizeof(errMsg), "SetVehicleAIParams: Cannot find vehicle called \"%s\"", vehiclename );
     rTuneAssertMsg( vehicle, errMsg );
 #endif
 
 #if (RAD_TUNE||RAD_DEBUG)
-    sprintf( errMsg, "SetVehicleAIParams: This command is invalid because no stage is active." );
+    snprintf( errMsg, sizeof(errMsg), "SetVehicleAIParams: This command is invalid because no stage is active." );
     rTuneAssertMsg( spInstance->mpStage, errMsg );
 #endif
 
@@ -4309,7 +4311,7 @@ void MissionScriptLoader::LoadP3DFile( int argc, const char** argv )
 {
 #ifdef MEMORYTRACKER_ENABLED
     char name[256];
-    sprintf( name, "Mission - Load: %s", argv[1] );
+    snprintf( name, sizeof(name), "Mission - Load: %s", argv[1] );
 #else
     const char* name = "";
 #endif
@@ -4426,8 +4428,8 @@ void MissionScriptLoader::LoadDisposableCar( int argc, const char** argv )
         {
             //load pure3d car into the inventory under its filename
             GetLoadingManager()->AddRequest( spInstance->mFileHandler, argv[ 1 ], GMA_LEVEL_MISSION, argv[1], "Default" );    
-            strcpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eDefaultCar].filename,argv[1]);
-            strcpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eDefaultCar].name,argv[2]);
+            strncpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eDefaultCar].filename,argv[1],63); GetGameplayManager()->mVehicleSlots[GameplayManager::eDefaultCar].filename[63]=0;
+            strncpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eDefaultCar].name,argv[2],31); GetGameplayManager()->mVehicleSlots[GameplayManager::eDefaultCar].name[31]=0;
         }
 
     }
@@ -4462,16 +4464,16 @@ void MissionScriptLoader::LoadDisposableCar( int argc, const char** argv )
                     GetGameplayManager()->ClearVehicleSlot(GameplayManager::eDefaultCar);
                     //TO DO dump Phone booth car if the player is using it.
 
-                    strcpy(GetGameplayManager()->GetVehicleSlotFilename(GameplayManager::eOtherCar),argv[1]);
-                    strcpy(GetGameplayManager()->GetVehicleSlotFilename(GameplayManager::eOtherCar),argv[2]);
+                    strncpy(GetGameplayManager()->GetVehicleSlotFilename(GameplayManager::eOtherCar),argv[1],63); GetGameplayManager()->GetVehicleSlotFilename(GameplayManager::eOtherCar)[63]=0;
+                    strncpy(GetGameplayManager()->GetVehicleSlotFilename(GameplayManager::eOtherCar),argv[2],63); GetGameplayManager()->GetVehicleSlotFilename(GameplayManager::eOtherCar)[63]=0;
                     //load pure3d car into the inventory under its filename
                     GetLoadingManager()->AddRequest( spInstance->mFileHandler, argv[ 1 ], GMA_LEVEL_MISSION, argv[1], "Default" );
             
                 }
                 else
                 {
-                    strcpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eOtherCar].filename,argv[1]);
-                    strcpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eOtherCar].name,argv[2]);
+                    strncpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eOtherCar].filename,argv[1],63); GetGameplayManager()->mVehicleSlots[GameplayManager::eOtherCar].filename[63]=0;
+                    strncpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eOtherCar].name,argv[2],31); GetGameplayManager()->mVehicleSlots[GameplayManager::eOtherCar].name[31]=0;
                     //load pure3d car into the inventory under its filename
                     GetLoadingManager()->AddRequest( spInstance->mFileHandler, argv[ 1 ], GMA_LEVEL_MISSION, argv[1], "Default" );
             
@@ -4483,8 +4485,8 @@ void MissionScriptLoader::LoadDisposableCar( int argc, const char** argv )
         
         //loading an AI car
         GetGameplayManager()->ClearVehicleSlot(GameplayManager::eAICar);
-        strcpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eAICar].filename,argv[1]);
-        strcpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eAICar].name,argv[2]);
+        strncpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eAICar].filename,argv[1],63); GetGameplayManager()->mVehicleSlots[GameplayManager::eAICar].filename[63]=0;
+        strncpy(GetGameplayManager()->mVehicleSlots[GameplayManager::eAICar].name,argv[2],31); GetGameplayManager()->mVehicleSlots[GameplayManager::eAICar].name[31]=0;
         //load pure3d car into the inventory under its filename
         //TODO: change GMA_LEVEL_MISSION to GMA_LEVEL_HUD if we deicide to unload cars for FMV
 
@@ -4495,7 +4497,7 @@ void MissionScriptLoader::LoadDisposableCar( int argc, const char** argv )
     {
         //copy the filename for this chase car into the car data struct for the chasemanager 
         //will come in handy when we unload it.
-        strcpy(GetGameplayManager()->m_ChaseManager_Array[0].hostvehiclefilename,argv[1]);
+        strncpy(GetGameplayManager()->m_ChaseManager_Array[0].hostvehiclefilename,argv[1],63); GetGameplayManager()->m_ChaseManager_Array[0].hostvehiclefilename[63]=0;
         GetLoadingManager()->AddRequest(spInstance->mFileHandler,argv[1],GMA_LEVEL_MISSION,"level_chase",argv[1]);
     }
 
@@ -4539,8 +4541,8 @@ void MissionScriptLoader::AddCharacter(int argc, const char** argv )
 //=============================================================================
 void MissionScriptLoader::AddNPCCharacterBonusMission( int argc, const char** argv )
 {
-    char uniqueName[16];
-    sprintf(uniqueName, "b_%s", argv[1]);
+    char uniqueName[64];
+    snprintf( uniqueName, sizeof(uniqueName), "b_%s", argv[1]);
     
     Character* c = GetCharacterManager()->AddCharacterDeferedLoad( CharacterManager::NPC, uniqueName, argv[1], argv[2], argv[3] );
     if ( c != NULL )
@@ -4612,7 +4614,7 @@ void MissionScriptLoader::SetBonusMissionDialoguePositions( int argc, const char
         if ( !char1Pos )
         {
             char error[128];
-            sprintf( error, "Could not find %s for dialogue position\n", argv[2] );
+            snprintf( error, sizeof(error), "Could not find %s for dialogue position\n", argv[2] );
             rTuneAssertMsg( false, error );
         }
 #endif
@@ -4623,7 +4625,7 @@ void MissionScriptLoader::SetBonusMissionDialoguePositions( int argc, const char
         if ( !char2Pos )
         {
             char error[128];
-            sprintf( error, "Could not find %s for dialogue position\n", argv[3] );
+            snprintf( error, sizeof(error), "Could not find %s for dialogue position\n", argv[3] );
             rTuneAssertMsg( false, error );
         }
 #endif
@@ -4638,7 +4640,7 @@ void MissionScriptLoader::SetBonusMissionDialoguePositions( int argc, const char
             if ( !carPos )
             {
                 char error[128];
-                sprintf( error, "Could not find %s for dialogue position\n", argv[4] );
+                snprintf( error, sizeof(error), "Could not find %s for dialogue position\n", argv[4] );
                 rTuneAssertMsg( false, error );
             }
 #endif
@@ -4666,7 +4668,7 @@ void MissionScriptLoader::AddAmbientCharacter( int argc, const char** argv )
     if(!loc)
     {
         char error[256];
-        sprintf( error, "Can not find locator: %s, Designer Error!!!!\n", argv[2] );
+        snprintf( error, sizeof(error), "Can not find locator: %s, Designer Error!!!!\n", argv[2] );
         MissionScriptLoader::TreeOfWoeErrorMsg(error);
         rTuneAssertMsg(0, error );
     }
@@ -4693,7 +4695,7 @@ void MissionScriptLoader::AddBonusMissionNPCWaypoint( int argc, const char** arg
     // Bonus mission characters have "b_" prefix... so prepend it before
     // calling CharacterManager::GetCharacterByName.
     char npcName[64];
-    sprintf( npcName, "b_%s", argv[1] );
+    snprintf( npcName, sizeof(npcName), "b_%s", argv[1] );
 
     bool succeeded = AddNPCWaypoint( npcName, locName );
     rTuneAssertMsg( succeeded, "Failed adding waypoint for a Bonus Mission NPC" );
@@ -4719,7 +4721,7 @@ void MissionScriptLoader::AddObjectiveNPCWaypoint( int argc, const char** argv )
     if( loc == NULL )
     {
 #if (RAD_TUNE || RAD_DEBUG)
-        sprintf( errMsg, "Couldn't find locator %s for NPC %s", locName, npcName );
+        snprintf( errMsg, sizeof(errMsg), "Couldn't find locator %s for NPC %s", locName, npcName );
         rTuneAssertMsg( false, errMsg );
 #endif 
         return;
@@ -4743,7 +4745,7 @@ void MissionScriptLoader::AddObjectiveNPCWaypoint( int argc, const char** argv )
         if( !foundInObjective )
         {
 #if (RAD_TUNE || RAD_DEBUG)
-            sprintf( errMsg, "Waypoint at locator %s could not be "
+            snprintf( errMsg, sizeof(errMsg), "Waypoint at locator %s could not be "
                 "added for mission objective NPC %s", locName, npcName );
             rTuneAssertMsg( false, errMsg );
 #endif
@@ -4754,7 +4756,7 @@ void MissionScriptLoader::AddObjectiveNPCWaypoint( int argc, const char** argv )
     {
         // objective doesn't exist... But this is an objective NPC!!
 #if (RAD_TUNE || RAD_DEBUG)
-        sprintf( errMsg, "Mission Objective undefined before calling this command!" );
+        snprintf( errMsg, sizeof(errMsg), "Mission Objective undefined before calling this command!" );
         rTuneAssertMsg( false, errMsg );
 #endif 
         return;
@@ -4772,7 +4774,7 @@ bool MissionScriptLoader::AddNPCWaypoint( const char* npcName, const char* locNa
     if( loc == NULL )
     {
 #if (RAD_TUNE || RAD_DEBUG)
-        sprintf( errMsg, "Couldn't find locator %s for NPC %s", locName, npcName );
+        snprintf( errMsg, sizeof(errMsg), "Couldn't find locator %s for NPC %s", locName, npcName );
         rTuneAssertMsg( false, errMsg );
 #endif 
         return false;
@@ -4785,7 +4787,7 @@ bool MissionScriptLoader::AddNPCWaypoint( const char* npcName, const char* locNa
     if( character == NULL )
     {
 #if (RAD_TUNE || RAD_DEBUG)
-        sprintf( errMsg, "NPC %s does not exist in character manager", npcName );
+        snprintf( errMsg, sizeof(errMsg), "NPC %s does not exist in character manager", npcName );
         rTuneAssertMsg( false, errMsg );
 #endif
         return false;
@@ -4803,7 +4805,7 @@ bool MissionScriptLoader::AddNPCWaypoint( const char* npcName, const char* locNa
     if( !succeeded )
     {
 #if (RAD_TUNE || RAD_DEBUG)
-        sprintf( errMsg, "Could not add waypoint at %s for NPC %s", locName, npcName );
+        snprintf( errMsg, sizeof(errMsg), "Could not add waypoint at %s for NPC %s", locName, npcName );
         rTuneAssertMsg( false, errMsg );
 #endif
         return false;
@@ -4825,7 +4827,7 @@ void MissionScriptLoader::AddPurchaseCarNPCWaypoint( int argc, const char** argv
 
     // Purchase car NPCs are named differently
     char npcName[64];
-    sprintf( npcName, "reward_%s", argv[1] );
+    snprintf( npcName, sizeof(npcName), "reward_%s", argv[1] );
 
     bool succeeded = AddNPCWaypoint( npcName, locName );
     rTuneAssertMsg( succeeded, "Failed to add waypoint for Purchase Car Reward NPC." );
@@ -4901,9 +4903,9 @@ void MissionScriptLoader::DeactivateTrigger( int argc, const char** argv )
 void MissionScriptLoader::InitAIVehicle(  int argc, const char** argv )
 {
     char locator[16], vehicleName[16], aitype[16];
-    strcpy( vehicleName, argv[ 1 ]);
-    strcpy( aitype, argv[ 2 ]);
-    strcpy( locator, argv[ 3 ]);
+    strncpy( vehicleName, argv[ 1 ], sizeof(vehicleName)-1 ); vehicleName[sizeof(vehicleName)-1]=0;
+    strncpy( aitype, argv[ 2 ], sizeof(aitype)-1 ); aitype[sizeof(aitype)-1]=0;
+    strncpy( locator, argv[ 3 ], sizeof(locator)-1 ); locator[sizeof(locator)-1]=0;
 
     Vehicle* vehicle = GetVehicleCentral()->InitVehicle( vehicleName, false );
 
@@ -4924,7 +4926,7 @@ void MissionScriptLoader::InitAIVehicle(  int argc, const char** argv )
     else
     {
         char buffy[64];
-        sprintf( buffy, "Unknown AI vehicle type: %s", aitype );
+        snprintf( buffy, sizeof(buffy), "Unknown AI vehicle type: %s", aitype );
         rTuneAssertMsg( false, buffy );
     }
     GetVehicleCentral()->SetVehicleController( GetVehicleCentral()->GetVehicleId( vehicle ), pAI );
@@ -5749,17 +5751,17 @@ void MissionScriptLoader::SetStageAIRaceCatchupParams( int argc, const char** ar
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
     char cmd[64];
-    sprintf( cmd, "SetStageAIRaceCatchupParams" );
+    snprintf( cmd, sizeof(cmd), "SetStageAIRaceCatchupParams" );
     char errMsg[512];
 #endif
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
-    sprintf( errMsg, "You must use: %s inside the Stage Command!!", cmd );
+    snprintf( errMsg, sizeof(errMsg), "You must use: %s inside the Stage Command!!", cmd );
     rTuneAssertMsg( spInstance->mpStage != NULL, errMsg);
 #endif 
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
-    sprintf( errMsg, "Bad number of args. Syntax: %s( STAGEVEHICLENAME, "
+    snprintf( errMsg, sizeof(errMsg), "Bad number of args. Syntax: %s( STAGEVEHICLENAME, "
         "ALONGROADDISTFROMPLAYER_TO_APPLYMAXCATCHUP, "
         "FRACTIONPLAYERSPEED_MINCATCHUP, "
         "FRACTIONPLAYERSPEED_NOCATCHUP, "
@@ -5770,11 +5772,11 @@ void MissionScriptLoader::SetStageAIRaceCatchupParams( int argc, const char** ar
 
 
     char vehiclename[32];
-    strcpy( vehiclename, argv[1] );
+    strncpy( vehiclename, argv[1], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
     Vehicle* vehicle = spInstance->GetVehicleByName( vehiclename );
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
-    sprintf( errMsg, "%s: Cannot find vehicle called \"%s\"", cmd, vehiclename );
+    snprintf( errMsg, sizeof(errMsg), "%s: Cannot find vehicle called \"%s\"", cmd, vehiclename );
     rTuneAssertMsg( vehicle, errMsg );
 #endif
 
@@ -5793,28 +5795,28 @@ void MissionScriptLoader::SetStageAIEvadeCatchupParams( int argc, const char** a
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
     char cmd[64];
-    sprintf( cmd, "SetStageAIEvadeCatchupParams" );
+    snprintf( cmd, sizeof(cmd), "SetStageAIEvadeCatchupParams" );
     char errMsg[512];
 #endif
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
-    sprintf( errMsg, "You must use: %s inside the Stage Command!!", cmd );
+    snprintf( errMsg, sizeof(errMsg), "You must use: %s inside the Stage Command!!", cmd );
     rTuneAssertMsg( spInstance->mpStage != NULL, errMsg);
 #endif 
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
-    sprintf( errMsg, "Bad number of args. Syntax: %s( STAGEVEHICLENAME, "
+    snprintf( errMsg, sizeof(errMsg), "Bad number of args. Syntax: %s( STAGEVEHICLENAME, "
         "CROWFLYDIST_PLAYERTOONEAR, CROWFLYDIST_PLAYERFARENOUGH )", cmd );
     rTuneAssertMsg( argc == 4, errMsg );
 #endif
 
 
     char vehiclename[32];
-    strcpy( vehiclename, argv[1] );
+    strncpy( vehiclename, argv[1], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
     Vehicle* vehicle = spInstance->GetVehicleByName( vehiclename );
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
-    sprintf( errMsg, "%s: Cannot find vehicle called \"%s\"", cmd, vehiclename );
+    snprintf( errMsg, sizeof(errMsg), "%s: Cannot find vehicle called \"%s\"", cmd, vehiclename );
     rTuneAssertMsg( vehicle, errMsg );
 #endif
 
@@ -5832,28 +5834,28 @@ void MissionScriptLoader::SetStageAITargetCatchupParams( int argc, const char** 
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
     char cmd[64];
-    sprintf( cmd, "SetStageAITargetCatchupParams" );
+    snprintf( cmd, sizeof(cmd), "SetStageAITargetCatchupParams" );
     char errMsg[512];
 #endif
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
-    sprintf( errMsg, "You must use: %s inside the Stage Command!!", cmd );
+    snprintf( errMsg, sizeof(errMsg), "You must use: %s inside the Stage Command!!", cmd );
     rTuneAssertMsg( spInstance->mpStage != NULL, errMsg);
 #endif 
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
-    sprintf( errMsg, "Bad number of args. Syntax: %s( STAGEVEHICLENAME, "
+    snprintf( errMsg, sizeof(errMsg), "Bad number of args. Syntax: %s( STAGEVEHICLENAME, "
         "CROWFLYDIST_PLAYERNEARENOUGH, CROWFLYDIST_PLAYERTOOFAR )", cmd );
     rTuneAssertMsg( argc == 4, errMsg );
 #endif
 
 
     char vehiclename[32];
-    strcpy( vehiclename, argv[1] );
+    strncpy( vehiclename, argv[1], sizeof(vehiclename)-1 ); vehiclename[sizeof(vehiclename)-1]=0;
     Vehicle* vehicle = spInstance->GetVehicleByName( vehiclename );
 
 #if defined(RAD_TUNE) || defined(RAD_DEBUG)
-    sprintf( errMsg, "%s: Cannot find vehicle called \"%s\"", cmd, vehiclename );
+    snprintf( errMsg, sizeof(errMsg), "%s: Cannot find vehicle called \"%s\"", cmd, vehiclename );
     rTuneAssertMsg( vehicle, errMsg );
 #endif
 
