@@ -180,7 +180,7 @@ void P3DFileHandler::SetSectionName( const char* sectionName )
 {
     rAssert( sectionName );
 
-    strcpy( mcSectionName, sectionName );
+    strncpy( mcSectionName, sectionName ? sectionName : "", sizeof(mcSectionName)-1 ); mcSectionName[sizeof(mcSectionName)-1]=0;
 }
 
 //******************************************************************************

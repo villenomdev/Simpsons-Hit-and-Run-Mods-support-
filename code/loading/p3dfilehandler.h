@@ -72,7 +72,7 @@ class P3DFileHandler : public tLoadRequest::Callback,
         P3DFileHandler( const P3DFileHandler& p3dfilehandler );
         P3DFileHandler& operator=( const P3DFileHandler& p3dfilehandler );
 
-        char mcSectionName[32];
+        char mcSectionName[128];
         void* mpUserData;
         int m_RefCount;
 };

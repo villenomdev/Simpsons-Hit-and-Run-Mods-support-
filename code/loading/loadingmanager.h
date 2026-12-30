@@ -140,11 +140,11 @@ class LoadingManager : public FileHandler::LoadFileCallback
         static LoadingManager* spInstance;
         
         // Store loading requests here.
-        enum { MAX_REQUESTS = 200 };
+        enum { MAX_REQUESTS = 1024 };
 
         struct LoadingRequest
         {
-            enum { LOADING_FILENAME_LENGTH = 128 };
+            enum { LOADING_FILENAME_LENGTH = 256 };
             // Darwin: is 64 too big/big enough?
             char filename[LOADING_FILENAME_LENGTH];
             FileHandler* pFileHandler;

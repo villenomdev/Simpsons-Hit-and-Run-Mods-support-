@@ -145,7 +145,7 @@ void LoadingManager::AddCallback( LoadingManager::ProcessRequestsCallback* pCall
 
     int newTail = (mRequestTail + 1) % MAX_REQUESTS;
 
-    rAssert( newTail != mRequestHead );
+    if( newTail == mRequestHead ) { return; }
  
     //rAssert(!mRequests[lastAddedRequest].pCallback);
     mRequests[mRequestTail].pCallback = pCallback;
@@ -196,7 +196,12 @@ void LoadingManager::AddRequest
     }
 
     unsigned newTail = (mRequestTail + 1) % MAX_REQUESTS;
-    
+
+    if( static_cast<int>(newTail) == mRequestHead )
+    {
+        GameLog_Recordf("LoadingManager", "Load queue full, dropping request: '%s'", filename ? filename : "(null)");
+        return;
+    }
 #ifndef FINAL
     rReleaseAssertMsg( static_cast< int >( newTail ) != mRequestHead, "Too many load requests already!\n");
 
@@ -246,8 +251,8 @@ void LoadingManager::AddRequest
 #endif
 
     //mRequests[mNumRequests].filename = filename;
-    rAssert( strlen( filename ) < LoadingRequest::LOADING_FILENAME_LENGTH );
-    strcpy( mRequests[mRequestTail].filename, filename );
+    strncpy( mRequests[mRequestTail].filename, filename ? filename : "", LoadingRequest::LOADING_FILENAME_LENGTH-1 );
+    mRequests[mRequestTail].filename[LoadingRequest::LOADING_FILENAME_LENGTH-1] = 0;
 
     mRequests[mRequestTail].pFileHandler = FileHandlerFactory::CreateFileHandler( handlerType, sectionName );
     mRequests[mRequestTail].pFileHandler->AddRef();
