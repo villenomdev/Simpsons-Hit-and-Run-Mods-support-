@@ -945,6 +945,7 @@ CGuiScreenOptions::UpdateModsMenuDisplay()
 
     int modCount = ModManager::GetInstance().GetModCount();
     int activeIdx = ModManager::GetInstance().GetActiveModIndex();
+    int activeIdx2 = ModManager::GetInstance().GetActiveModIndex( 1 );
 
     const int MAX_DISPLAYED_MODS = 14;
     if( m_modsMenuSelection < m_modsMenuTopIndex )
@@ -961,7 +962,7 @@ CGuiScreenOptions::UpdateModsMenuDisplay()
     {
         headerText->SetColour( tColour( 255, 200, 50 ) );
         char headerBuf[64];
-        snprintf( headerBuf, sizeof(headerBuf), "=== SELECT ACTIVE MOD (%d/%d) ===",
+        snprintf( headerBuf, sizeof(headerBuf), "=== SELECT UP TO 2 MODS (%d/%d) ===",
                   modCount > 0 ? (m_modsMenuSelection + 1) : 0, modCount );
         headerText->SetString( 0, headerBuf );
     }
@@ -983,7 +984,7 @@ CGuiScreenOptions::UpdateModsMenuDisplay()
         {
             const ModEntry* mod = ModManager::GetInstance().GetMod( modIndex );
             char lineBuf[128];
-            const char* marker = ( modIndex == activeIdx ) ? "[X]" : "[ ]";
+            const char* marker = ( modIndex > 0 && modIndex == activeIdx ) ? "[1]" : ( modIndex > 0 && modIndex == activeIdx2 ) ? "[2]" : "[ ]";
             const char* cursor = ( modIndex == m_modsMenuSelection ) ? "> " : "  ";
 
             const char* title = ( mod != NULL ) ? mod->displayName.c_str() : "Unknown";
@@ -994,7 +995,7 @@ CGuiScreenOptions::UpdateModsMenuDisplay()
             {
                 pText->SetColour( tColour( 255, 255, 0 ) );
             }
-            else if( modIndex == activeIdx )
+            else if( modIndex > 0 && ( modIndex == activeIdx || modIndex == activeIdx2 ) )
             {
                 pText->SetColour( tColour( 100, 255, 100 ) );
             }
@@ -1014,7 +1015,7 @@ CGuiScreenOptions::UpdateModsMenuDisplay()
     {
         footerText->SetBoundingBoxSize( 580, 30 );
         footerText->SetColour( tColour( 180, 180, 180 ) );
-        footerText->SetString( 0, "[SELECT] Activate   [BACK] Exit Menu" );
+        footerText->SetString( 0, "[SELECT] Toggle (2 wins, 3rd replaces 2) None clears [BACK]" );
     }
 }
 
@@ -1125,7 +1126,7 @@ CGuiScreenOptions::ShowModError( const char* errorMessage )
     if( t1 )
     {
         t1->SetColour( tColour( 255, 100, 100 ) );
-        t1->SetString( 0, "Failed to load mod. Reverted to Vanilla." );
+        t1->SetString( 0, "Failed to load mod. Previous selection kept." );
     }
 
     Scrooby::Text* t2 = m_cheatsPage->GetText( "Cheat2" );
@@ -1161,6 +1162,14 @@ CGuiScreenOptions::ActivateSelectedMod()
 
     const ModEntry* mod = ModManager::GetInstance().GetMod( m_modsMenuSelection );
     bool isArchive = ( mod != NULL && mod->isArchive );
+    // Toggling one slot re-resolves both; show progress when either
+    // active mod is an archive too, not only the selected row.
+    for( int slot = 0; slot < 2; ++slot )
+    {
+        const ModEntry* active = ModManager::GetInstance().GetMod(
+            ModManager::GetInstance().GetActiveModIndex( slot ) );
+        if( active != NULL && active->isArchive ) isArchive = true;
+    }
 
     m_inModLoadingState = true;
     m_inModErrorState = false;
@@ -1173,7 +1182,7 @@ CGuiScreenOptions::ActivateSelectedMod()
         GetRenderManager()->ContextUpdate( 16 );
     }
 
-    bool success = ModManager::GetInstance().SetActiveMod( m_modsMenuSelection, isArchive ? OnModProgressCallback : NULL, this );
+    bool success = ModManager::GetInstance().ToggleMod( m_modsMenuSelection, isArchive ? OnModProgressCallback : NULL, this );
 
     m_inModLoadingState = false;
 
