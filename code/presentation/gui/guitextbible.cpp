@@ -33,6 +33,7 @@
 #include <vector>
 
 extern bool radSdlDriveFindModFile( const char* rawFileName, char* outPath, size_t outSize );
+extern bool radSdlDriveFindModFileForSlot( int slot, const char* rawFileName, char* outPath, size_t outSize );
 
 Scrooby::TextBible* CGuiTextBible::s_textBible = NULL;
 Scrooby::XLLanguage CGuiTextBible::s_currentLanguage = Scrooby::XL_ENGLISH;
@@ -65,8 +66,8 @@ typedef std::vector< unsigned short > CustomTextString;
 typedef std::map< std::string, CustomTextString > CustomTextSection;
 typedef std::map< std::string, CustomTextSection > CustomTextFile;
 
-CustomTextFile s_customText;
-std::string s_customTextPath;
+CustomTextFile s_customText[ 2 ];
+std::string s_customTextPath[ 2 ];
 bool s_customTextLoaded = false;
 int s_customTextRetryCounter = 0;
 std::set< std::string > s_customTextLogged;
@@ -119,77 +120,81 @@ CustomTextString DecodeValue( const std::string& value )
     return out;
 }
 
-void LoadCustomText()
+bool ParseCustomTextFile( const char* iniPath, CustomTextFile& parsed )
 {
-    char iniPath[ 1024 ];
-    if( !radSdlDriveFindModFile( "CustomText.ini", iniPath, sizeof( iniPath ) ) )
-    {
-        return;
-    }
-    if( s_customTextLoaded && s_customTextPath == iniPath )
-    {
-        return;
-    }
-
     FILE* fp = fopen( iniPath, "r" );
-    if( fp == NULL )
-    {
-        return;
-    }
-
-    CustomTextFile parsed;
+    if( fp == NULL ) return false;
     std::string section;
     char line[ 4096 ];
     while( fgets( line, sizeof( line ), fp ) != NULL )
     {
         std::string text = Trim( line );
-        if( text.empty() || text[ 0 ] == ';' || text[ 0 ] == '#' )
-        {
-            continue;
-        }
+        if( text.empty() || text[ 0 ] == ';' || text[ 0 ] == '#' ) continue;
         if( text[ 0 ] == '[' )
         {
             size_t close = text.find( ']' );
-            if( close != std::string::npos )
-            {
-                section = ToUpper( Trim( text.substr( 1, close - 1 ) ) );
-            }
+            if( close != std::string::npos ) section = ToUpper( Trim( text.substr( 1, close - 1 ) ) );
             continue;
         }
         size_t eq = text.find( '=' );
-        if( eq == std::string::npos || section.empty() )
-        {
-            continue;
-        }
+        if( eq == std::string::npos || section.empty() ) continue;
         std::string key = ToUpper( Trim( text.substr( 0, eq ) ) );
         std::string value = Trim( text.substr( eq + 1 ) );
-        if( !key.empty() )
-        {
-            parsed[ section ][ key ] = DecodeValue( value );
-        }
+        if( !key.empty() ) parsed[ section ][ key ] = DecodeValue( value );
     }
     fclose( fp );
-
-    s_customText = parsed;
-    s_customTextPath = iniPath;
-    s_customTextLoaded = true;
-    s_customTextLogged.clear();
-
-    int total = 0;
-    for( CustomTextFile::const_iterator it = s_customText.begin();
-         it != s_customText.end(); ++it )
-    {
-        total += static_cast< int >( it->second.size() );
-    }
-    GameLog_Recordf( "CustomText", "Loaded %d strings in %d sections from '%s'",
-                     total, static_cast< int >( s_customText.size() ), iniPath );
+    return true;
 }
 
-const CustomTextString* FindInSection( const std::string& section,
+void LoadCustomText()
+{
+    // Load BOTH mods' CustomText.ini (each slot resolved on its own,
+    // including its redirections/handlers); lookup checks the
+    // title/info remap in both mods first, then the remaining chain
+    // per mod, overlay first, so a companion without text does not
+    // hide the main mod's strings and a base global key cannot beat
+    // an overlay per-mission key.
+    bool any = false;
+    for( int slot = 0; slot < 2; ++slot )
+    {
+        char iniPath[ 1024 ];
+        if( !radSdlDriveFindModFileForSlot( slot, "CustomText.ini", iniPath, sizeof( iniPath ) ) )
+        {
+            s_customText[ slot ].clear();
+            s_customTextPath[ slot ].clear();
+            continue;
+        }
+        if( s_customTextPath[ slot ] == iniPath && !s_customText[ slot ].empty() )
+        {
+            any = true;
+            continue;
+        }
+        CustomTextFile parsed;
+        if( !ParseCustomTextFile( iniPath, parsed ) )
+        {
+            s_customText[ slot ].clear();
+            s_customTextPath[ slot ].clear();
+            continue;
+        }
+        s_customText[ slot ] = parsed;
+        s_customTextPath[ slot ] = iniPath;
+        any = true;
+        int total = 0;
+        for( CustomTextFile::const_iterator it = s_customText[ slot ].begin();
+             it != s_customText[ slot ].end(); ++it )
+            total += static_cast< int >( it->second.size() );
+        GameLog_Recordf( "CustomText", "Loaded mod %d: %d strings in %d sections from '%s'",
+                         slot + 1, total, static_cast< int >( s_customText[ slot ].size() ), iniPath );
+    }
+    s_customTextLoaded = any;
+    if( any ) s_customTextLogged.clear();
+}
+
+const CustomTextString* FindInSection( int slot, const std::string& section,
                                        const std::string& key )
 {
-    CustomTextFile::const_iterator sec = s_customText.find( section );
-    if( sec == s_customText.end() )
+    CustomTextFile::const_iterator sec = s_customText[ slot ].find( section );
+    if( sec == s_customText[ slot ].end() )
     {
         return NULL;
     }
@@ -201,9 +206,9 @@ const CustomTextString* FindInSection( const std::string& section,
     return &it->second;
 }
 
-bool HasSection( const std::string& section )
+bool HasSection( int slot, const std::string& section )
 {
-    return s_customText.find( section ) != s_customText.end();
+    return s_customText[ slot ].find( section ) != s_customText[ slot ].end();
 }
 
 // Bonus/street-race missions do not use their script name in the
@@ -234,6 +239,17 @@ void LogLookupOnce( const std::string& key, int level, const std::string& missio
 }
 
 } // anonymous namespace
+
+extern "C" void ModCustomTextReset()
+{
+    s_customText[ 0 ].clear();
+    s_customText[ 1 ].clear();
+    s_customTextPath[ 0 ].clear();
+    s_customTextPath[ 1 ].clear();
+    s_customTextLoaded = false;
+    s_customTextRetryCounter = 0;
+    s_customTextLogged.clear();
+}
 
 // Returns a pointer to a stable, NUL-terminated UTF-16 override string for
 // the given text-bible key, or NULL if the active mod does not override it.
@@ -277,6 +293,10 @@ unsigned short* ModCustomTextLookup( const char* key )
     const CustomTextString* found = NULL;
     const char* result = "miss (vanilla text)";
 
+    // Title/info remap first, overlay then base: it must win over an
+    // exact-key hit in EITHER mod, not only in its own.
+    for( int slot = 1; slot >= 0 && found == NULL; --slot )
+    {
     // 1. Briefing title/info: the page asks for a vanilla key such as
     //    MISSION_TITLE_L2_M2 (the index math does not match mod mission
     //    numbering); substitute the active mission's own title. This must
@@ -303,7 +323,7 @@ unsigned short* ModCustomTextLookup( const char* key )
             }
             sprintf( candidate, "%s%d_%s", prefix.c_str(), levelsToTry[ i ],
                      suffix.c_str() );
-            found = FindInSection( "CUSTOMTEXT", candidate );
+            found = FindInSection( slot, "CUSTOMTEXT", candidate );
             if( found != NULL )
             {
                 result = "hit [CustomText] title/info remap";
@@ -311,10 +331,15 @@ unsigned short* ModCustomTextLookup( const char* key )
         }
     }
 
+    }
+
+    for( int slot = 1; slot >= 0 && found == NULL; --slot )
+    {
+
     // 2. Global override by full key: [CustomText] KEY=...
     if( found == NULL )
     {
-        found = FindInSection( "CUSTOMTEXT", upperKey );
+        found = FindInSection( slot, "CUSTOMTEXT", upperKey );
         if( found != NULL )
         {
             result = "hit [CustomText]";
@@ -326,12 +351,12 @@ unsigned short* ModCustomTextLookup( const char* key )
     {
         char section[ 64 ];
         sprintf( section, "CUSTOMTEXTL%d%s", level, missionName.c_str() );
-        found = FindInSection( section, upperKey );
+        found = FindInSection( slot, section, upperKey );
         if( found != NULL )
         {
             result = "hit per-mission section";
         }
-        else if( !HasSection( section ) )
+        else if( !HasSection( slot, section ) )
         {
             // Campaign mods live in the level01 slots even when the save
             // sits on a later level; only fall back when this level has
@@ -339,7 +364,7 @@ unsigned short* ModCustomTextLookup( const char* key )
             // keep their own sections).
             const int otherLevel = ( level == 1 ) ? 2 : 1;
             sprintf( section, "CUSTOMTEXTL%d%s", otherLevel, missionName.c_str() );
-            found = FindInSection( section, upperKey );
+            found = FindInSection( slot, section, upperKey );
             if( found != NULL )
             {
                 result = "hit per-mission section (other level)";
@@ -356,17 +381,17 @@ unsigned short* ModCustomTextLookup( const char* key )
             missionName.substr( 0, missionName.size() - 2 );
         char section[ 64 ];
         sprintf( section, "CUSTOMTEXTL%d%s", level, baseMission.c_str() );
-        found = FindInSection( section, upperKey );
+        found = FindInSection( slot, section, upperKey );
         if( found != NULL )
         {
             result = "hit per-mission section (SD base mission)";
         }
-        else if( !HasSection( section ) )
+        else if( !HasSection( slot, section ) )
         {
             const int otherLevel = ( level == 1 ) ? 2 : 1;
             sprintf( section, "CUSTOMTEXTL%d%s", otherLevel,
                      baseMission.c_str() );
-            found = FindInSection( section, upperKey );
+            found = FindInSection( slot, section, upperKey );
             if( found != NULL )
             {
                 result = "hit per-mission section (SD base, other level)";
@@ -377,11 +402,13 @@ unsigned short* ModCustomTextLookup( const char* key )
     // 4. [Variables] fallback (card titles/descriptions and similar).
     if( found == NULL )
     {
-        found = FindInSection( "VARIABLES", upperKey );
+        found = FindInSection( slot, "VARIABLES", upperKey );
         if( found != NULL )
         {
             result = "hit [Variables]";
         }
+    }
+
     }
 
     LogLookupOnce( upperKey, level, missionName, result );
