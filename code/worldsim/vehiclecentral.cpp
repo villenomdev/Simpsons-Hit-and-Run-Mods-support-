@@ -914,18 +914,14 @@ Vehicle* VehicleCentral::InitVehicle( const char* name, bool addToActiveVehicleL
     // see TODO in comment blocks above
     // DL: now loads the car based on name
 
-    char scriptname[64];
-    strcpy( scriptname, "scripts/cars/" );
-
+    char scriptname[128];
     if(confile != NULL && confile[0] != '\0')
     {
-        strcat( scriptname, confile );
-
+        snprintf( scriptname, sizeof(scriptname), "scripts/cars/%s", confile );
     }
     else
     {
-        strcat( scriptname, name );
-        strcat( scriptname, ".con" );
+        snprintf( scriptname, sizeof(scriptname), "scripts/cars/%s.con", name );
     }
 
     vehicle->mDriverInit = driver;
@@ -2122,7 +2118,7 @@ void VehicleCentral::ClearSuppressedDrivers(void)
 
 void VehicleCentral::AddSuppressedDriver(const char* name)
 {
-    rAssert(mSuppressedDriverCount < MAX_SuppressED_DRIVERS);
+    if( !name || mSuppressedDriverCount >= MAX_SuppressED_DRIVERS ) { return; }
     mSuppressedDrivers[mSuppressedDriverCount++].SetText(name);
 }
 
