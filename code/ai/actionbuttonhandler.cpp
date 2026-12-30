@@ -138,12 +138,12 @@ struct CarPurchaseDialogueStuff
 };
 static CarPurchaseDialogueStuff s_carPurchaseConvNames[] =
 {
-    { ::radMakeKey32( "plowking" ),  tEntity::MakeUID( "reward_barney" ) },
-    { ::radMakeKey32( "son" ),       tEntity::MakeUID( "reward_homer" ) },
-    { ::radMakeKey32( "bus" ),       tEntity::MakeUID( "reward_otto" ) },
-    { ::radMakeKey32( "tractor" ),   tEntity::MakeUID( "reward_willie" ) },
-    { ::radMakeKey32( "borrowing" ), tEntity::MakeUID( "reward_homer" ) },
-    { ::radMakeKey32( "swine" ),     tEntity::MakeUID( "reward_kearney" ) },
+    { ::radMakeCaseInsensitiveKey32( "plowking" ),  tEntity::MakeUID( "reward_barney" ) },
+    { ::radMakeCaseInsensitiveKey32( "son" ),       tEntity::MakeUID( "reward_homer" ) },
+    { ::radMakeCaseInsensitiveKey32( "bus" ),       tEntity::MakeUID( "reward_otto" ) },
+    { ::radMakeCaseInsensitiveKey32( "tractor" ),   tEntity::MakeUID( "reward_willie" ) },
+    { ::radMakeCaseInsensitiveKey32( "borrowing" ), tEntity::MakeUID( "reward_homer" ) },
+    { ::radMakeCaseInsensitiveKey32( "swine" ),     tEntity::MakeUID( "reward_kearney" ) },
     { 0, tEntity::MakeUID( "zombie" ) }   // No conversation for zombies
 };
 
@@ -194,7 +194,7 @@ static bool LoadCustomCarShopOverride( int level, radKey32* convName, radInt64* 
         {
             sscanf( charAttr + 11, "%127[^\"]", character );
         }
-        *convName = ( conv[ 0 ] != '\0' ) ? ::radMakeKey32( conv ) : 0;
+        *convName = ( conv[ 0 ] != '\0' ) ? ::radMakeCaseInsensitiveKey32( conv ) : 0;
         if( character[ 0 ] != '\0' )
         {
             *sellerName = tEntity::MakeUID( character );
