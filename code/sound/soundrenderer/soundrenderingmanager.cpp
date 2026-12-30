@@ -81,7 +81,15 @@ bool gTuneSound = false;
 
 namespace Sound {
 
-const short MAX_BTREE_NODES = 5100;
+// Vanilla sized this for its own named sound resources. Mod
+// dialog/sound scripts add thousands of new names on top, and the
+// build 147 crash was pool exhaustion in AddObject while parsing a
+// main mod's dialog.spt (same PC offset with an encrypted overlay
+// and with a soundtrack base, so it is the main mod's script, not
+// the two-mod combination). Node indices and the allocated count
+// are short and -1 is the null index, so 32766 is the largest safe
+// pool; at ~24 bytes a node it costs under 1 MB.
+const short MAX_BTREE_NODES = 32766;
 
 radObjectBTreeNode* gpBTreeNodePool = 0;
     
