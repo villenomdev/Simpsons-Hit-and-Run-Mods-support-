@@ -31,6 +31,12 @@
 
 #include <memory/srrmemory.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+extern "C" __attribute__((weak)) void GameLog_Recordf( const char* tag, const char* fmt, ... );
+#else
+static void (*GameLog_Recordf)( const char*, const char*, ... ) = 0;
+#endif
+
 //=============================================================================
 // Namespace
 //=============================================================================
@@ -328,7 +334,7 @@ void daSoundResourceManager::SetResourceLockdown( bool lockdown )
    
     daSoundResourceData::FileId* pCurrent = m_pFileIdMemory;
     
-    for( unsigned int r = 0; r < MAX_SOUND_DATA_RESOURCES; r ++ )
+    for( unsigned int r = 0; r < m_NumResourceDatas; r ++ )
     {
         daSoundResourceData * pRd = this->m_ResourceData + r;
         
@@ -500,20 +506,48 @@ void daSoundResourceManager::ReleaseActiveResource( IRadNameSpace* inactiveNames
 daSoundResourceData * daSoundResourceManager::GetResourceDataAt( unsigned int i )
 {
     rAssert( i < m_NumResourceDatas );
-    
+
+    if( i >= m_NumResourceDatas )
+    {
+        return NULL;
+    }
+
     return m_ResourceData + i;
 }
 
 daSoundResourceData * daSoundResourceManager::CreateResourceData( void )
 {
     rAssert( false == m_ResourceLockdown );
-    
+
     rAssert( m_NumResourceDatas < MAX_SOUND_DATA_RESOURCES );
-     
+
+    if( m_NumResourceDatas >= MAX_SOUND_DATA_RESOURCES )
+    {
+        // The assert above is compiled out in release, so this must
+        // be a real check. Build 148 proved why: with the old 5,000
+        // cap, the 5,001st resource returned m_ResourceData + 5000,
+        // which is the address of m_NumResourceDatas itself (the
+        // member right after the array). After the increment, the
+        // object's first word -- its vtable pointer -- read back as
+        // 5001 (0x1389), and radObjectBTree::AddObject crashed
+        // dereferencing it for AddRef while parsing a mod dialog.spt.
+        // Returning NULL lets the caller skip the resource instead.
+        static bool sLoggedExhaustion = false;
+        if( !sLoggedExhaustion )
+        {
+            sLoggedExhaustion = true;
+            if( GameLog_Recordf )
+            {
+                GameLog_Recordf( "Sound", "Sound resource data pool exhausted (%u/%u); further script resources will be skipped", m_NumResourceDatas, MAX_SOUND_DATA_RESOURCES );
+            }
+        }
+        return NULL;
+    }
+
     daSoundResourceData * pRd = m_ResourceData + m_NumResourceDatas;
-        
+
     m_NumResourceDatas++;
-    
+
     return pRd;
 }
 
