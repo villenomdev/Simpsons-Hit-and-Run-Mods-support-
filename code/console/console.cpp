@@ -1681,6 +1681,7 @@ char* Console::GetNextToken(char **stringPtr, char *tokenBuffer)
 
         //now we've got our string enclosed with quotes, copy it the contents to the tokenBuffer
         int strLength = (tokenEnd - tokenPtr) - 1;
+        if ( strLength > MAX_STRING_LENGTH - 1 ) strLength = MAX_STRING_LENGTH - 1;
         strncpy(tokenBuffer, tokenPtr + 1, strLength);
         tokenBuffer[strLength] = '\0';
 
@@ -1697,8 +1698,10 @@ char* Console::GetNextToken(char **stringPtr, char *tokenBuffer)
         //if 0 was returned, the token ends on a '\0'
         if (! tokenEnd)
         {
-            //copy the token to the tokenBuffer
-            strcpy(tokenBuffer, tokenPtr);
+            //copy the token to the tokenBuffer (bounded: mod scripts
+            //can carry tokens longer than the old 64-byte buffers)
+            strncpy(tokenBuffer, tokenPtr, MAX_STRING_LENGTH - 1);
+            tokenBuffer[MAX_STRING_LENGTH - 1] = '\0';
 
             //update the next position in the string
             *stringPtr = &tokenPtr[strlen(tokenPtr)];
@@ -1721,6 +1724,7 @@ char* Console::GetNextToken(char **stringPtr, char *tokenBuffer)
         {
             //copy the token into the tokenBuffer
             int strLength = tokenEnd - tokenPtr;
+            if ( strLength > MAX_STRING_LENGTH - 1 ) strLength = MAX_STRING_LENGTH - 1;
             strncpy(tokenBuffer, tokenPtr, strLength);
             tokenBuffer[strLength] = '\0';
 
@@ -1758,7 +1762,8 @@ bool Console::Evaluate( const char* string, const char* fileName )
     }
 
     // intialize the file name line number
-    strcpy( mFileName, fileName );
+    strncpy( mFileName, fileName, sizeof(mFileName) - 1 );
+    mFileName[sizeof(mFileName) - 1] = '\0';
     mLineNumber = 1;
 
     // setup the string ptr

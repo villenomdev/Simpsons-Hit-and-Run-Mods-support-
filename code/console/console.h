@@ -152,7 +152,7 @@ class Console : public LoadingManager::ProcessRequestsCallback
             MAX_HELP_LENGTH = 256,
             MAX_ALIAS_NAME = 32,
             MAX_ARGS = 16,
-            MAX_ARG_LENGTH = 64,
+            MAX_ARG_LENGTH = 256,
             MAX_ALIASES = 32,
             MAX_BUFFERS = 16
         };
