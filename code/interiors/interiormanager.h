@@ -88,7 +88,7 @@ class InteriorManager : public EventListener
             bool         random;
             int          weight;
 
-            char         gagFileName[13]; // force 8.3 compliance!
+            char         gagFileName[64]; // mods may use longer gag names
             p3dCycleMode cycleMode;
             bool         triggered;
             bool         action;
@@ -101,7 +101,7 @@ class InteriorManager : public EventListener
             rmt::Vector  triggerPos;
             float        triggerRadius;
             unsigned char i_S_Movie;
-            char         gagFMVFileName[ 13 ]; // enforce 8.3 file naming.
+            char         gagFMVFileName[ 64 ];
             radKey32     soundID;
             bool         cameraShake;
             ShakeEventData shake;
@@ -217,13 +217,13 @@ private:
 
         void GetExitPos();
 
-        static const int MAX_BINDINGS = 64;
+        static const int MAX_BINDINGS = 256;
         GagBinding mGagBindings[MAX_BINDINGS];
         int mBindingCount;
 
         GagBinding mBuildGag;
 
-        static const int MAX_GAGS = 32;
+        static const int MAX_GAGS = 64;
         int mGagCount;
         Gag* gags[MAX_GAGS];
 

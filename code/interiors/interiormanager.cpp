@@ -1918,9 +1918,7 @@ void InteriorManager::AddGagBinding
     const char* gagSound
 )
 {
-    // Can raise the max if necessary.
-    //
-    rAssert( mBindingCount < MAX_BINDINGS );
+    if( mBindingCount >= MAX_BINDINGS ) { return; }
 
     // Convert interior name to UID
     //
@@ -1929,7 +1927,7 @@ void InteriorManager::AddGagBinding
     // Save the gag filename.
     //
     rAssert( strlen( gagFileName ) < 13 );
-    strcpy( mGagBindings[mBindingCount].gagFileName, gagFileName );
+    strncpy( mGagBindings[mBindingCount].gagFileName, gagFileName, sizeof(mGagBindings[mBindingCount].gagFileName)-1 ); mGagBindings[mBindingCount].gagFileName[sizeof(mGagBindings[mBindingCount].gagFileName)-1]=0;
 
     // Select cycle mode.
     //
@@ -1960,26 +1958,27 @@ void InteriorManager::AddGagBinding
 
 void InteriorManager::GagBegin(const char* gagFileName)
 {
-    rAssert(!mBuildingGag);
+    if( mBuildingGag || mBindingCount >= MAX_BINDINGS ) { mBuildingGag = false; return; }
     mBuildingGag = true;
-
-    // Can raise the max if necessary.
-    rAssert( mBindingCount < MAX_BINDINGS );
 
     // Save the gag filename.
     rAssert( strlen( gagFileName ) < 13 );
-    strcpy( mGagBindings[mBindingCount].gagFileName, gagFileName );
+    strncpy( mGagBindings[mBindingCount].gagFileName, gagFileName, sizeof(mGagBindings[mBindingCount].gagFileName)-1 ); mGagBindings[mBindingCount].gagFileName[sizeof(mGagBindings[mBindingCount].gagFileName)-1]=0;
 }
 
 InteriorManager::GagBinding* InteriorManager::GetBuildBinding(void)
 {
-    rAssert(mBuildingGag);
+    if( !mBuildingGag || mBindingCount >= MAX_BINDINGS )
+    {
+        static GagBinding sScratchBinding;
+        return &sScratchBinding;
+    }
     return &mGagBindings[mBindingCount];
 }
 
 void InteriorManager::GagEnd(void)
 {
-    rAssert(mBuildingGag);
+    if( !mBuildingGag || mBindingCount >= MAX_BINDINGS ) { mBuildingGag = false; return; }
     mBuildingGag = false;
     if((mGagBindings[mBindingCount].i_S_Movie == 1) && (GetCharacterSheetManager()->IsState(1)))
     {
@@ -2069,7 +2068,7 @@ void InteriorManager::ConsoleGagPlayFMV( int argc, const char** argv )
 {
     rAssert( argc > 1 );
     rAssert( strlen( argv[ 1 ] ) < 13 ); // Enforce 8.3 file naming.
-    strcpy( GetInteriorManager()->GetBuildBinding()->gagFMVFileName, argv[ 1 ] );
+    strncpy( GetInteriorManager()->GetBuildBinding()->gagFMVFileName, argv[ 1 ], sizeof(GetInteriorManager()->GetBuildBinding()->gagFMVFileName)-1 ); GetInteriorManager()->GetBuildBinding()->gagFMVFileName[sizeof(GetInteriorManager()->GetBuildBinding()->gagFMVFileName)-1]=0;
 }
 
 void InteriorManager::ConsoleGagSetTrigger(int argc, const char** argv )
@@ -2208,7 +2207,7 @@ void InteriorManager::ConsoleGagCheckMovie(int argc, const char** argv)
     GetInteriorManager()->GetBuildBinding()->dialogChar2[len] = '\0';
 
     rAssert( strlen( argv[ 3 ] ) < 13 ); // Enforce 8.3 file naming.
-    strcpy( GetInteriorManager()->GetBuildBinding()->gagFMVFileName, argv[ 3 ] );
+    strncpy( GetInteriorManager()->GetBuildBinding()->gagFMVFileName, argv[ 3 ], sizeof(GetInteriorManager()->GetBuildBinding()->gagFMVFileName)-1 ); GetInteriorManager()->GetBuildBinding()->gagFMVFileName[sizeof(GetInteriorManager()->GetBuildBinding()->gagFMVFileName)-1]=0;
     GetInteriorManager()->GetBuildBinding()->rejectDialogID = ::radMakeKey32(argv[4]);
 }
 
@@ -2618,8 +2617,8 @@ void InteriorManager::LoadGagNIS(tUID interiorUID)
         {
             if((pick >= totalWeight) && (pick < (totalWeight + mGagBindings[i].weight)))
             {
+                if( mGagCount >= MAX_GAGS ) { break; }
                 HeapMgr()->PushHeap(GMA_LEVEL_OTHER);
-                rAssert(mGagCount < MAX_GAGS);
                 gags[mGagCount] = new Gag(&mGagBindings[i]);
                 gags[mGagCount]->AddRef();
                 mGagCount++;
@@ -2629,8 +2628,8 @@ void InteriorManager::LoadGagNIS(tUID interiorUID)
         }
         else if( (mGagBindings[i].interiorUID == interiorUID) && !mGagBindings[i].random)
         {
+            if( mGagCount >= MAX_GAGS ) { break; }
             HeapMgr()->PushHeap(GMA_LEVEL_OTHER);
-            rAssert(mGagCount < MAX_GAGS);
             gags[mGagCount] = new Gag(&mGagBindings[i]);
             gags[mGagCount]->AddRef();
             mGagCount++;
