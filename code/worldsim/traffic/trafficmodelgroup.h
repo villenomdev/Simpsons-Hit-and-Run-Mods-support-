@@ -70,7 +70,11 @@ inline void TrafficModel::Init( const char* name, int num )
 
     rTuneAssert( nameLen <= TrafficModel::MAX_STRING_LEN );
 
-    strncpy( mModelName, name, TrafficModel::MAX_STRING_LEN );
+    if ( nameLen > TrafficModel::MAX_STRING_LEN )
+    {
+        nameLen = TrafficModel::MAX_STRING_LEN;
+    }
+    strncpy( mModelName, name, nameLen );
     mModelName[ nameLen ] = '\0';
     mMaxInstances = num;
 }
@@ -93,7 +97,7 @@ public:
 private:
     enum 
     {
-        MAX_TRAFFIC_MODELS = 5
+        MAX_TRAFFIC_MODELS = 32
     };
     TrafficModel mTrafficModels[MAX_TRAFFIC_MODELS];
     int mNumModels;
@@ -127,7 +131,7 @@ inline void TrafficModelGroup::AddTrafficModel( const char* name, int num )
         }
     }
 
-    if( !found )
+    if( !found && mNumModels < MAX_TRAFFIC_MODELS )
     {
         mTrafficModels[mNumModels].Init( name, num );
         mNumModels++;
@@ -135,7 +139,8 @@ inline void TrafficModelGroup::AddTrafficModel( const char* name, int num )
 }
 inline TrafficModel* TrafficModelGroup::GetTrafficModel( int i )
 {
-    rTuneAssert( 0 <= i && i < TrafficModelGroup::MAX_TRAFFIC_MODELS );
+    if ( i < 0 ) i = 0;
+    if ( i >= TrafficModelGroup::MAX_TRAFFIC_MODELS ) i = TrafficModelGroup::MAX_TRAFFIC_MODELS - 1;
     return &mTrafficModels[i];
 }
 inline int TrafficModelGroup::GetNumModels()

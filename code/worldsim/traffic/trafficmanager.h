@@ -293,12 +293,14 @@ inline Character* TrafficManager::GetCharacterToStopFor( int i ) const
 }
 inline TrafficModelGroup* TrafficManager::GetTrafficModelGroup( int i )
 {
-    rTuneAssert( 0 <= i && i < MAX_TRAFFIC_MODEL_GROUPS );
+    if ( i < 0 ) i = 0;
+    if ( i >= MAX_TRAFFIC_MODEL_GROUPS ) i = MAX_TRAFFIC_MODEL_GROUPS - 1;
     return &mTrafficModelGroups[i];
 }
 inline void TrafficManager::SetCurrTrafficModelGroup( int i )
 {
-    rTuneAssert( 0 <= i && i < MAX_TRAFFIC_MODEL_GROUPS );
+    if ( i < 0 ) i = 0;
+    if ( i >= MAX_TRAFFIC_MODEL_GROUPS ) i = MAX_TRAFFIC_MODEL_GROUPS - 1;
     mCurrTrafficModelGroup = i;
 }
 inline float TrafficManager::GetDesiredTrafficSpeed()
