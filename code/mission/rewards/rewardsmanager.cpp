@@ -275,7 +275,7 @@ int RewardsManager::BindReward(char* name,char* filename, Reward::eRewardType rt
 {
     NameCheck(name);
     FileNameCheck(filename);
-    LevelCheck(level);
+    if( !LevelCheck(level) ) { return -1; }
 
     switch (qtype)
     {
@@ -525,7 +525,8 @@ void RewardsManager::InitTokenStore()
 int RewardsManager::AddMerchandise(char* name,char* filename,Reward::eRewardType rtype,int level,int cost,Merchandise::eSellerType sellerType)
 {
 
-    //check if the array of merchandise is full
+    if( !LevelCheck(level) ) { return -1; }
+   //check if the array of merchandise is full
    if(mLevelTokenStoreList[level].mCounter < MAX_INVENTORY)
    {
         mLevelTokenStoreList[level].mInventoryList[mLevelTokenStoreList[level].mCounter]->SetName(name);
@@ -548,14 +549,14 @@ int RewardsManager::AddMerchandise(char* name,char* filename,Reward::eRewardType
 
 TokenStoreInventory* RewardsManager::GetTokenStoreInventoryList(int level)
 {
-    LevelCheck(level);
+    if( !LevelCheck(level) ) { level = 0; }
     return &(mLevelTokenStoreList[level]);
 }
 
 
 Merchandise* RewardsManager::GetMerchandise(int level,const char* name)
 {
-    LevelCheck(level);
+    if( !LevelCheck(level) ) { return NULL; }
     for (int i=0; i< mLevelTokenStoreList[level].mCounter;i++)
     {
         if(strcmp (name,mLevelTokenStoreList[level].mInventoryList[i]->GetName())==0)
@@ -585,7 +586,7 @@ Merchandise* RewardsManager::GetMerchandise(int level,int index)
 
 int RewardsManager::GetMerchandiseIndex(int level,const char* name)
 {
-    LevelCheck(level);
+    if( !LevelCheck(level) ) { return NULL; }
     for (int i=0; i< mLevelTokenStoreList[level].mCounter;i++)
     {
         if(strcmp (name,mLevelTokenStoreList[level].mInventoryList[i]->GetName())==0)
@@ -777,7 +778,7 @@ void RewardsManager::FileNameCheck(char* filename)
 bool RewardsManager::LevelCheck(int level)
 {
     bool success;
-    if (level > -1 && level <= MAX_LEVELS)
+    if (level > -1 && level < MAX_LEVELS)
         success = true;
     else
         success = false;
@@ -818,12 +819,14 @@ int RewardsManager::SynchWithCharacterSheet()
 void
 RewardsManager::SetTotalGags( int level, int numGags )
 {
+    if( level < 0 || level >= 8 ) { return; }
     spInstance->mRewardsList[ level ].mTotalGagsInLevel = numGags;
 }
 
 int
 RewardsManager::GetTotalGags( int level ) const
 {
+    if( level < 0 || level >= 8 ) { return 0; }
     return spInstance->mRewardsList[ level ].mTotalGagsInLevel;
 }
 
@@ -832,12 +835,14 @@ RewardsManager::GetTotalGags( int level ) const
 void
 RewardsManager::SetTotalWasps( int level, int numWasps )
 {
+    if( level < 0 || level >= 8 ) { return; }
     spInstance->mRewardsList[ level ].mTotalWaspsInLevel = numWasps;
 }
 
 int
 RewardsManager::GetTotalWasps( int level ) const
 {
+    if( level < 0 || level >= 8 ) { return 0; }
     return spInstance->mRewardsList[ level ].mTotalWaspsInLevel;
 }
 
