@@ -2189,9 +2189,9 @@ void InteriorManager::ConsoleGagCheckCollCards(int argc, const char** argv)
     strncpy( GetInteriorManager()->GetBuildBinding()->dialogChar2, argv[2], len );
     GetInteriorManager()->GetBuildBinding()->dialogChar2[len] = '\0';
 
-    GetInteriorManager()->GetBuildBinding()->acceptDialogID = ::radMakeKey32(argv[3]);
-    GetInteriorManager()->GetBuildBinding()->instructDialogID = ::radMakeKey32(argv[4]);
-    GetInteriorManager()->GetBuildBinding()->rejectDialogID = ::radMakeKey32(argv[5]);
+    GetInteriorManager()->GetBuildBinding()->acceptDialogID = ::radMakeCaseInsensitiveKey32(argv[3]);
+    GetInteriorManager()->GetBuildBinding()->instructDialogID = ::radMakeCaseInsensitiveKey32(argv[4]);
+    GetInteriorManager()->GetBuildBinding()->rejectDialogID = ::radMakeCaseInsensitiveKey32(argv[5]);
 }
 
 void InteriorManager::ConsoleGagCheckMovie(int argc, const char** argv)
@@ -2208,7 +2208,7 @@ void InteriorManager::ConsoleGagCheckMovie(int argc, const char** argv)
 
     rAssert( strlen( argv[ 3 ] ) < 13 ); // Enforce 8.3 file naming.
     strncpy( GetInteriorManager()->GetBuildBinding()->gagFMVFileName, argv[ 3 ], sizeof(GetInteriorManager()->GetBuildBinding()->gagFMVFileName)-1 ); GetInteriorManager()->GetBuildBinding()->gagFMVFileName[sizeof(GetInteriorManager()->GetBuildBinding()->gagFMVFileName)-1]=0;
-    GetInteriorManager()->GetBuildBinding()->rejectDialogID = ::radMakeKey32(argv[4]);
+    GetInteriorManager()->GetBuildBinding()->rejectDialogID = ::radMakeCaseInsensitiveKey32(argv[4]);
 }
 
 void InteriorManager::ConsoleGagEnd(int argc, const char** argv )
