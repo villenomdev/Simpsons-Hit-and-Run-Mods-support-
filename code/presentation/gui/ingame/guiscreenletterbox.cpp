@@ -23,6 +23,12 @@
 #include <mission/missionmanager.h>
 #include <mission/missionstage.h>
 #include <mission/objectives/missionobjective.h>
+#include <camera/supercam.h>
+#include <camera/supercamcentral.h>
+#include <camera/supercammanager.h>
+#include <debug/gamelog.h>
+#include <worldsim/character/character.h>
+#include <worldsim/character/charactermanager.h>
 
 #include <raddebug.hpp> // Foundation
 #include <Group.h>
@@ -679,8 +685,46 @@ void CGuiScreenLetterBox::OnCancel()
 
     this->ForceOpen();
 
+    // Hand control back unconditionally. SetGameState(ACTIVE_GAMEPLAY)
+    // is silently swallowed while the input state is ACTIVE_ANIM_CAM
+    // (only DEACTIVE_ANIM_CAM exits it), so if an animated camera set
+    // that state and is no longer the active camera, release the trap
+    // first or the player returns to the talk-to stage unable to move
+    // (pause still works). Likewise re-enable the player controller
+    // if anything left it inactive.
+    {
+        SuperCam* activeCam = GetSuperCamManager()->GetSCC( 0 )->GetActiveSuperCam();
+        int camType = activeCam ? (int)activeCam->GetType() : -1;
+        Character* player = GetCharacterManager()->GetCharacter( 0 );
+        bool controllerActive = player && player->GetController() &&
+                                player->GetController()->IsActive();
+        GameLog_Recordf( "Conversation",
+            "[Conversation] OnCancel restore: inputState=%d camType=%d "
+            "player=%p inCar=%d controllerActive=%d bonusDesired=%d",
+            (int)GetInputManager()->GetGameState(), camType,
+            (void*)player, (player && player->IsInCar()) ? 1 : 0,
+            controllerActive ? 1 : 0,
+            GetGameplayManager()->IsBonusMissionDesired() ? 1 : 0 );
+
+        if( GetInputManager()->GetGameState() == Input::ACTIVE_ANIM_CAM &&
+            camType != (int)SuperCam::ANIMATED_CAM &&
+            camType != (int)SuperCam::RELATIVE_ANIMATED_CAM )
+        {
+            GetInputManager()->SetGameState( Input::DEACTIVE_ANIM_CAM );
+        }
+        if( player && player->GetController() && !controllerActive )
+        {
+            player->GetController()->SetActive( true );
+        }
+    }
+
     GetInputManager()->SetGameState(Input::ACTIVE_GAMEPLAY);
     m_pParent->HandleMessage( GUI_MSG_RESUME_INGAME );
+
+    GameLog_Recordf( "Conversation",
+        "[Conversation] OnCancel done: inputState=%d stage=%d",
+        (int)GetInputManager()->GetGameState(),
+        GetGameplayManager()->GetCurrentMission()->GetCurrentStageIndex() );
 }
 
 //===========================================================================
