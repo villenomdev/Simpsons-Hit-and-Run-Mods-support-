@@ -116,7 +116,7 @@ class TriggerVolumeTracker : public EventListener
 
         enum 
         { 
-            MAX_VOLUMES     = 500,
+            MAX_VOLUMES     = 4096,
             MAX_ACTIVE      = 20,
             MAX_AI          = 10,
             MAX_AI_VOLUMES  = 100

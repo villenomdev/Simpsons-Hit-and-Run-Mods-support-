@@ -365,7 +365,7 @@ END_PROFILE("Trigger Tracker");
 //=============================================================================
 void TriggerVolumeTracker::AddTrigger( TriggerVolume* triggerVolume )
 {
-    rAssert( mTriggerCount < MAX_VOLUMES );
+    if( !triggerVolume || mTriggerCount >= MAX_VOLUMES ) { return; }
     unsigned int index;
     for( index = 0; index < mTriggerCount; index++ )
     {
@@ -693,7 +693,7 @@ TriggerVolume* TriggerVolumeTracker::GetTriggerByName( const char* name )
 //=============================================================================
 void TriggerVolumeTracker::RegisterAI( Vehicle* ai, int locatorTypes )
 {
-    rAssert( mNumRegisteredAI < MAX_AI );
+    if( mNumRegisteredAI >= MAX_AI ) { return; }
 
 #ifdef RAD_DEBUG
     unsigned int i;
