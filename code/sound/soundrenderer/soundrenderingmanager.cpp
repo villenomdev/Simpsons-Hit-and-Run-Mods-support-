@@ -1744,7 +1744,9 @@ void daSoundRenderingManager::ParseSoundScript( const char* filePath, SoundClust
                 }
                 else
                 {
-                    currentResource = &Create<daSoundResourceData>( resName.c_str() );
+                    // NULL when the resource pool is exhausted:
+                    // properties below are skipped for this block.
+                    currentResource = CreatePtr<daSoundResourceData>( resName.c_str() );
                 }
             }
             continue;
@@ -1776,7 +1778,7 @@ void daSoundRenderingManager::ParseSoundScript( const char* filePath, SoundClust
                 }
                 else
                 {
-                    currentCarTune = &Create<carSoundParameters>( tuneName.c_str() );
+                    currentCarTune = CreatePtr<carSoundParameters>( tuneName.c_str() );
                 }
             }
             continue;
