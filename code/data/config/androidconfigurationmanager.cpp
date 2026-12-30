@@ -11,11 +11,11 @@
     #include <errno.h>
     #include <unistd.h>
 
-extern void radSdlDriveSetModsConfig( bool enabled, const char* modsDir, const char* activeMod, bool safeFrontend = false );
+extern void radSdlDriveSetModsConfig( bool enabled, const char* modsDir, const char* activeMod, bool safeFrontend = false, const char* activeMod2 = NULL );
 
-static void OnModPersistence( const char* modName )
+static void OnModPersistence( const char* modName, const char* modName2 )
 {
-    GetAndroidConfigurationManager()->SetActiveMod( modName );
+    GetAndroidConfigurationManager()->SetActiveMods( modName, modName2 );
     GetAndroidConfigurationManager()->Save();
 }
 
@@ -24,7 +24,7 @@ static void OnModLog( const char* category, const char* message )
     GameLog_Recordf( category, "%s", message );
 }
 #else
-void radSdlDriveSetModsConfig( bool, const char*, const char*, bool = false ) {}
+void radSdlDriveSetModsConfig( bool, const char*, const char*, bool = false, const char* = NULL ) {}
 #endif
 
 namespace
@@ -64,6 +64,7 @@ AndroidConfigurationManager::AndroidConfigurationManager()
     strncpy( m_modsPath, "/storage/emulated/0/Simpsons Hit and Run/mods", sizeof( m_modsPath ) );
     m_modsPath[ sizeof( m_modsPath ) - 1 ] = '\0';
     m_activeMod[ 0 ] = '\0';
+    m_activeMod2[ 0 ] = '\0';
 
 #if defined(RAD_ANDROID)
     m_directoryPath[ 0 ] = '\0';
@@ -83,6 +84,7 @@ void AndroidConfigurationManager::SetDefaults()
     strncpy( m_modsPath, "/storage/emulated/0/Simpsons Hit and Run/mods", sizeof( m_modsPath ) );
     m_modsPath[ sizeof( m_modsPath ) - 1 ] = '\0';
     m_activeMod[ 0 ] = '\0';
+    m_activeMod2[ 0 ] = '\0';
     m_dirty = false;
 }
 
@@ -116,14 +118,15 @@ void AndroidConfigurationManager::Initialize()
     mkdir( m_modsPath, 0777 );
 
     // Register ModManager callbacks for persistence and logging
+    ModManager::GetInstance().SetModsEnabled( m_enableMods );
     ModManager::GetInstance().SetPersistenceCallback( OnModPersistence );
     ModManager::GetInstance().SetLogCallback( OnModLog );
 
     // Initialize ModManager on boot with discovered mods and saved active mod
-    ModManager::GetInstance().InitializeOnBoot( m_modsPath, m_activeMod );
+    ModManager::GetInstance().InitializeOnBoot( m_modsPath, m_activeMod, m_activeMod2 );
 
     // Update radSdlDrive with mods settings
-    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend );
+    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend, m_activeMod2 );
 
     // Sync GameLog enabled state with saved configuration
     GameLog::SetEnabled( m_enableGamelog );
@@ -251,6 +254,11 @@ const char* AndroidConfigurationManager::GetActiveMod() const
     return m_activeMod;
 }
 
+const char* AndroidConfigurationManager::GetActiveMod2() const
+{
+    return m_activeMod2;
+}
+
 void AndroidConfigurationManager::SetModsEnabled( bool enabled )
 {
     if( m_enableMods == enabled )
@@ -259,7 +267,8 @@ void AndroidConfigurationManager::SetModsEnabled( bool enabled )
     }
     m_enableMods = enabled;
     m_dirty = true;
-    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend );
+    ModManager::GetInstance().SetModsEnabled( m_enableMods );
+    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend, m_activeMod2 );
 }
 
 void AndroidConfigurationManager::SetSafeFrontendEnabled( bool enabled )
@@ -270,7 +279,7 @@ void AndroidConfigurationManager::SetSafeFrontendEnabled( bool enabled )
     }
     m_safeFrontend = enabled;
     m_dirty = true;
-    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend );
+    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend, m_activeMod2 );
 }
 
 void AndroidConfigurationManager::SetGamelogEnabled( bool enabled )
@@ -293,7 +302,7 @@ void AndroidConfigurationManager::SetModsPath( const char* path )
     strncpy( m_modsPath, path, sizeof( m_modsPath ) - 1 );
     m_modsPath[ sizeof( m_modsPath ) - 1 ] = '\0';
     m_dirty = true;
-    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend );
+    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend, m_activeMod2 );
 }
 
 void AndroidConfigurationManager::SetActiveMod( const char* modName )
@@ -309,7 +318,23 @@ void AndroidConfigurationManager::SetActiveMod( const char* modName )
     strncpy( m_activeMod, modName, sizeof( m_activeMod ) - 1 );
     m_activeMod[ sizeof( m_activeMod ) - 1 ] = '\0';
     m_dirty = true;
-    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend );
+    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend, m_activeMod2 );
+}
+
+void AndroidConfigurationManager::SetActiveMods( const char* modName, const char* modName2 )
+{
+    if( modName == NULL ) modName = "none";
+    if( modName2 == NULL ) modName2 = "none";
+    if( strcmp( m_activeMod, modName ) == 0 && strcmp( m_activeMod2, modName2 ) == 0 )
+    {
+        return;
+    }
+    strncpy( m_activeMod, modName, sizeof( m_activeMod ) - 1 );
+    m_activeMod[ sizeof( m_activeMod ) - 1 ] = '\0';
+    strncpy( m_activeMod2, modName2, sizeof( m_activeMod2 ) - 1 );
+    m_activeMod2[ sizeof( m_activeMod2 ) - 1 ] = '\0';
+    m_dirty = true;
+    radSdlDriveSetModsConfig( m_enableMods, m_modsPath, m_activeMod, m_safeFrontend, m_activeMod2 );
 }
 
 #if defined(RAD_ANDROID)
@@ -475,8 +500,10 @@ void AndroidConfigurationManager::WriteConfigurationFile()
     fprintf( file, "safe_frontend=%s\n", m_safeFrontend ? "true" : "false" );
     fprintf( file, "# mods_directory: Folder path on internal storage for mods (default: /storage/emulated/0/Simpsons Hit and Run/mods)\n" );
     fprintf( file, "mods_directory=%s\n", m_modsPath );
-    fprintf( file, "# active_mod: Name of active mod folder (empty or none = vanilla, no mod loaded)\n" );
+    fprintf( file, "# active_mod: Base mod folder (empty or none = vanilla, no mod loaded)\n" );
     fprintf( file, "active_mod=%s\n", m_activeMod );
+    fprintf( file, "# active_mod_2: Overlay mod folder, loaded after active_mod and winning conflicts (empty or none = no overlay)\n" );
+    fprintf( file, "active_mod_2=%s\n", m_activeMod2 );
     fprintf( file, "\n" );
     fprintf( file, "# ------------------------------------------------------------\n" );
     fprintf( file, "# Diagnostic & Logging Settings\n" );
@@ -607,8 +634,14 @@ void AndroidConfigurationManager::ParseLine( const char* line )
     }
     else if( strcmp( key, "active_mod" ) == 0 || strcmp( key, "activate_mods" ) == 0 || strcmp( key, "active_mods" ) == 0 )
     {
+        // Backward compatible: old configs have only active_mod.
         strncpy( m_activeMod, value, sizeof( m_activeMod ) - 1 );
         m_activeMod[ sizeof( m_activeMod ) - 1 ] = '\0';
+    }
+    else if( strcmp( key, "active_mod_2" ) == 0 || strcmp( key, "active_overlay_mod" ) == 0 )
+    {
+        strncpy( m_activeMod2, value, sizeof( m_activeMod2 ) - 1 );
+        m_activeMod2[ sizeof( m_activeMod2 ) - 1 ] = '\0';
     }
     else if( strcmp( key, "enable_gamelog" ) == 0 || strcmp( key, "gamelog" ) == 0 )
     {

@@ -19,6 +19,7 @@ public:
     bool IsGamelogEnabled() const;
     const char* GetModsPath() const;
     const char* GetActiveMod() const;
+    const char* GetActiveMod2() const;
 
     void SetInvertCameraEnabled( bool enabled );
     void SetGamepadVibrationEnabled( bool enabled );
@@ -28,6 +29,7 @@ public:
     void SetGamelogEnabled( bool enabled );
     void SetModsPath( const char* path );
     void SetActiveMod( const char* modName );
+    void SetActiveMods( const char* modName, const char* modName2 );
 
 private:
     AndroidConfigurationManager();
@@ -61,6 +63,7 @@ private:
 
     char m_modsPath[ 512 ];
     char m_activeMod[ 256 ];
+    char m_activeMod2[ 256 ];
     
 
 #if defined(RAD_ANDROID)
