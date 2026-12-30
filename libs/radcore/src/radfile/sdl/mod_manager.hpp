@@ -86,6 +86,12 @@ private:
     void ParseMetaIniInfo( const std::string& folderOrArchive, ModEntry& entry );
 
     bool ResolveModDir( int matchIdx, char* outDir, size_t outSize, ModProgressCallback pfnProgress, void* userData );
+    // Lucas encrypted mods declare EncryptionSupport and keep every
+    // real file inside Data1/Data2. They must be rejected before a
+    // slot is committed or persisted; otherwise the encrypted name
+    // survives in config and is retried on every boot.
+    bool IsEncryptedModDir( const char* modDir, const char* modName ) const;
+    void ShowEncryptedModsRejected( const char* firstName, const char* secondName );
     int FindModIndex( const char* modName ) const;
     static bool IsVanillaName( const char* modName );
 

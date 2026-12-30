@@ -17,11 +17,6 @@ extern "C" {
 #include <algorithm>
 #include <vector>
 #include <fstream>
-#include <set>
-
-#if defined(RAD_ANDROID)
-extern "C" __attribute__((weak)) int SDL_ShowSimpleMessageBox( unsigned int, const char*, const char*, void* );
-#endif
 
 #if defined(RAD_ANDROID)
 #include <android/log.h>
@@ -917,22 +912,20 @@ void ModLoaderLua::SetupContext( int slot, const char* dir, const char* name )
     bool needsEncryption = false;
     for( size_t i = 0; i < ctx.requiredHacks.size(); ++i )
         if( strcasecmp( ctx.requiredHacks[i].c_str(), "EncryptionSupport" ) == 0 ) needsEncryption = true;
+    struct stat data1Stat;
     if( needsEncryption &&
-        access( (ctx.path + "/Data1").c_str(), F_OK ) == 0 &&
-        access( (ctx.path + "/CustomFiles").c_str(), F_OK ) != 0 )
+        stat( (ctx.path + "/Data1").c_str(), &data1Stat ) == 0 &&
+        S_ISREG( data1Stat.st_mode ) )
     {
-        static std::set<std::string> s_warnedEncryptedMods;
-        if( s_warnedEncryptedMods.insert( ctx.path ).second )
-        {
-            MOD_LOGE( "[ModLoaderLua] Encrypted mod '%s' requires EncryptionSupport, which this port does not implement; its files are inside Data1/Data2, so that mod will not load. Use an unencrypted build of the mod if the author provides one.", ctx.name.c_str() );
-#if defined(RAD_ANDROID)
-            if( SDL_ShowSimpleMessageBox != NULL )
-            {
-                SDL_ShowSimpleMessageBox( 0x40, "Encrypted mod not supported",
-                    "This mod is encrypted and cannot be opened by this port, so it will not load.", NULL );
-            }
-#endif
-        }
+        // Defense in depth for any direct drive/config path that
+        // bypasses ModManager: ModManager normally rejects the mod,
+        // clears and persists its slot, and shows the single popup
+        // before this code is reached. Never keep an encrypted
+        // context alive here, and do not show a second popup.
+        MOD_LOGE( "[ModLoaderLua] Refusing encrypted mod '%s' in slot %d: EncryptionSupport is not implemented and its files are inside Data1/Data2.",
+                  ctx.name.c_str(), slot + 1 );
+        ctx = ModLuaContext();
+        return;
     }
 }
 
