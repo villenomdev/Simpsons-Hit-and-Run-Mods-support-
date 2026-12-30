@@ -220,7 +220,7 @@ inline Character* BonusMissionInfo::GetNPC()
 //=============================================================================
 inline void BonusMissionInfo::SetDialogueName( const char* name )
 {
-    mDialogEventData.dialogName = ::radMakeKey32( name );
+    mDialogEventData.dialogName = ::radMakeCaseInsensitiveKey32( name );
 }
 
 #endif //BONUSMISSIONINFO_H

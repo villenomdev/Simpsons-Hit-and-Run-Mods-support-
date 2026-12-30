@@ -2190,16 +2190,16 @@ void MissionScriptLoader::AddCollectible( int argc, const char** argv )
     }
     else if ( argc == 4 )
     {
-        pCol->AddCollectibleLocatorName( argv[ 1 ], argv[ 2 ], ::radMakeKey32( argv[ 3 ] ), 0, 0.0f );
+        pCol->AddCollectibleLocatorName( argv[ 1 ], argv[ 2 ], ::radMakeCaseInsensitiveKey32( argv[ 3 ] ), 0, 0.0f );
     }
     else if ( argc == 5 )
     {
-        pCol->AddCollectibleLocatorName( argv[ 1 ], argv[ 2 ], ::radMakeKey32( argv[ 3 ] ), 
+        pCol->AddCollectibleLocatorName( argv[ 1 ], argv[ 2 ], ::radMakeCaseInsensitiveKey32( argv[ 3 ] ), 
                                          tEntity::MakeUID( argv[ 4 ] ), 0.0f );
     }
     else
     {
-        pCol->AddCollectibleLocatorName( argv[ 1 ], argv[ 2 ], ::radMakeKey32( argv[ 3 ] ), 
+        pCol->AddCollectibleLocatorName( argv[ 1 ], argv[ 2 ], ::radMakeCaseInsensitiveKey32( argv[ 3 ] ), 
                                          tEntity::MakeUID( argv[ 4 ] ), static_cast<float>(::atof( argv[ 5 ] )) );
     }
 }
@@ -2860,7 +2860,7 @@ void MissionScriptLoader::SetStageMusicAlwaysOn( int argc, const char** argv )
 //=============================================================================
 void MissionScriptLoader::SetCompletionDialog( int argc, const char** argv )
 {
-    spInstance->mpStage->SetDialogKey( ::radMakeKey32( argv[1] ) );
+    spInstance->mpStage->SetDialogKey( ::radMakeCaseInsensitiveKey32( argv[1] ) );
 
     if( argc == 3 )
     {
@@ -5398,7 +5398,7 @@ void MissionScriptLoader::StartCountdown(int argc, const char** argv)
         secondUID = 0;
     }
 
-    spInstance->mpStage->SetCountdownEnabled( radMakeKey32( argv[ 1 ] ), secondUID );
+    spInstance->mpStage->SetCountdownEnabled( ::radMakeCaseInsensitiveKey32( argv[ 1 ] ), secondUID );
 }
 
 //=============================================================================
