@@ -141,7 +141,7 @@ protected:
 private:
     static const int MAX_NPCS = 8;
     static const int MAX_PEDESTRIANS = PedestrianManager::MAX_PEDESTRIANS;
-    static const int MAX_CHARACTERS = 64; //MAX_PLAYERS + MAX_PEDESTRIANS + MAX_NPCS;
+    static const int MAX_CHARACTERS = 128; //MAX_PLAYERS + MAX_PEDESTRIANS + MAX_NPCS;
     static const int MAX_LOADS = 40;
 
     // Data we need for a character load.

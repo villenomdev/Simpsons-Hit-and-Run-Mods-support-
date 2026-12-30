@@ -569,13 +569,13 @@ unsigned CharacterManager::LoadModel(const char* model, LoadingManager::ProcessR
         char truncModel[ 32 ];
 
         // filenames are truncated at 6 characters
-        strcpy(truncModel, model);
+        strncpy(truncModel, model, sizeof(truncModel)-1); truncModel[sizeof(truncModel)-1]=0;
         truncModel[6] = 0;
 
         char modelName[128];
         sprintf(modelName, "art\\chars\\%s_m.p3d", truncModel);
         char modelSection[128];
-        sprintf(modelSection, "%s_m", model);
+        snprintf(modelSection, sizeof(modelSection), "%s_m", model);
 
         mModelData[loadIndex].name = uid;
         mModelData[loadIndex].section = tEntity::MakeUID(modelSection);
@@ -612,15 +612,15 @@ unsigned CharacterManager::LoadAnimation(const char* anim)
         char truncAnim[ 32 ];
 
         // filenames are truncated at 6 characters
-        strcpy(truncAnim, anim);
+        strncpy(truncAnim, anim, sizeof(truncAnim)-1); truncAnim[sizeof(truncAnim)-1]=0;
         truncAnim[6] = 0;
 
         char animName[128];
         char choreoName[128];
         sprintf(animName, "art\\chars\\%s_a.p3d", truncAnim);
-        sprintf(choreoName, "art\\chars\\%s.cho", anim);
+        snprintf(choreoName, sizeof(choreoName), "art\\chars\\%s.cho", anim);
         char animSection[128];
-        sprintf(animSection, "%s_a", anim);
+        snprintf(animSection, sizeof(animSection), "%s_a", anim);
 
         mAnimData[loadIndex].name = uid;
         mAnimData[loadIndex].section = tEntity::MakeUID(animSection);
@@ -784,8 +784,9 @@ Character* CharacterManager::AddCharacter( CharacterType type, const char* chara
     unsigned int AddCharacterTime = radTimeGetMicroseconds();
 
     int characterIndex = AddCharacter( character, type );
-    strcpy(mRealModelNames[ characterIndex ], modelName);
-    strcpy(mRealAnimNames[ characterIndex ], choreoPuppet);
+    if( characterIndex < 0 ) { return character; }
+    strncpy(mRealModelNames[ characterIndex ], modelName, 63); mRealModelNames[ characterIndex ][63]=0;
+    strncpy(mRealAnimNames[ characterIndex ], choreoPuppet, 63); mRealAnimNames[ characterIndex ][63]=0;
     mLoaded[characterIndex] = true;
     mGarbage[characterIndex] = false;
 
@@ -798,8 +799,8 @@ Character* CharacterManager::AddCharacter( CharacterType type, const char* chara
     AddCharacterTime = radTimeGetMicroseconds() - AddCharacterTime;
 
     unsigned int FillLoadTime = radTimeGetMicroseconds();
-    strcpy(mCharacterLoadData[characterIndex].modelName, modelName);
-    strcpy(mCharacterLoadData[characterIndex].animName, choreoPuppet);
+    strncpy(mCharacterLoadData[characterIndex].modelName, modelName, 63); mCharacterLoadData[characterIndex].modelName[63]=0;
+    strncpy(mCharacterLoadData[characterIndex].animName, choreoPuppet, 63); mCharacterLoadData[characterIndex].animName[63]=0;
 
     FillLoadData( mCharacterLoadData[characterIndex], modelName, choreoPuppet);
     FillLoadTime = radTimeGetMicroseconds() - FillLoadTime;
@@ -934,8 +935,8 @@ Character* CharacterManager::AddCharacterDeferedLoad( CharacterType type, const 
         return c;
     }
 
-    strcpy(mRealModelNames[ characterIndex ], modelName);
-    strcpy(mRealAnimNames[ characterIndex ], choreoPuppet);
+    strncpy(mRealModelNames[ characterIndex ], modelName, 63); mRealModelNames[ characterIndex ][63]=0;
+    strncpy(mRealAnimNames[ characterIndex ], choreoPuppet, 63); mRealAnimNames[ characterIndex ][63]=0;
     mLoaded[characterIndex] = false;
 
     return c;
@@ -945,8 +946,8 @@ void CharacterManager::SwapData(Character* character, const char* modelName, con
 {
     unsigned index = InternalSwapData(character, modelName, choreoPuppet);
     rAssert(index != INVALID_LOAD);
-    strcpy(mRealModelNames[ index ], modelName);
-    strcpy(mRealAnimNames[ index ], choreoPuppet);
+    strncpy(mRealModelNames[ index ], modelName, 63); mRealModelNames[ index ][63]=0;
+    strncpy(mRealAnimNames[ index ], choreoPuppet, 63); mRealAnimNames[ index ][63]=0;
 }
 
 
@@ -977,7 +978,7 @@ unsigned CharacterManager::InternalSwapData(Character* character, const char* mo
     if(modelName)
     {
         modelUID = tEntity::MakeUID(modelName);
-        strcpy(mCharacterLoadData[characterIndex].modelName, modelName);
+        strncpy(mCharacterLoadData[characterIndex].modelName, modelName, 63); mCharacterLoadData[characterIndex].modelName[63]=0;
     }
     else
     {
@@ -987,7 +988,7 @@ unsigned CharacterManager::InternalSwapData(Character* character, const char* mo
     if(choreoPuppet)
     {
         animUID = tEntity::MakeUID(choreoPuppet);
-        strcpy(mCharacterLoadData[characterIndex].animName, choreoPuppet);
+        strncpy(mCharacterLoadData[characterIndex].animName, choreoPuppet, 63); mCharacterLoadData[characterIndex].animName[63]=0;
     }
     else
     {
@@ -1530,8 +1531,8 @@ int CharacterManager::AddCharacter( Character* pCharacter, CharacterType type )
 		}
 	}
 
-    rAssertMsg(( i < MAX_CHARACTERS ), "Couldn't add character, no space in character array");
-    
+    if( i >= MAX_CHARACTERS ) { return -1; }
+
     tRefCounted::Assign( mpCharacter[ i ], pCharacter );
     mpCharacter[ i ]->SetManaged(true);
     mGarbage[i] = false;
@@ -2123,7 +2124,7 @@ char CharacterManager::sInitialWalkLocator[64] = "";
 
 void CharacterManager::SetInitialWalk(int argc, const char** argv)
 {
-    strcpy(sInitialWalkLocator, argv[1]);
+    strncpy(sInitialWalkLocator, argv[1], sizeof(sInitialWalkLocator)-1); sInitialWalkLocator[sizeof(sInitialWalkLocator)-1]=0;
 }
 
 char CharacterManager::sCharacterToSpawn[64] = "homer";
@@ -2380,7 +2381,7 @@ void CharacterManager::NextCheatModel(void)
 #include <mission/gameplaymanager.h>
 #include <meta/zoneeventlocator.h>
 
-static const unsigned MAX_TELEPORT_DESTS = 64;
+static const unsigned MAX_TELEPORT_DESTS = 256;
 static ZoneEventLocator* s_dynaloadLoc = NULL;
 static unsigned s_numTeleportDests = 0;
 struct TeleportDest
@@ -2394,6 +2395,7 @@ struct TeleportDest
 
 void CharacterManager::Teleport( unsigned i )
 {
+    if( i >= s_numTeleportDests ) { return; }
     DoTeleport( &s_teleportDests[i] );
 }
 
@@ -2426,19 +2428,20 @@ void CharacterManager::ClearTeleportDests(void)
 
 void CharacterManager::AddTeleportDest(int argc, const char** argv)
 {
-    rAssert(argc != 5);
-    strcpy(s_teleportDests[s_numTeleportDests].name, argv[1]);
+    if( s_numTeleportDests >= MAX_TELEPORT_DESTS || argc < 4 ) { return; }
+    strncpy(s_teleportDests[s_numTeleportDests].name, argv[1], sizeof(s_teleportDests[s_numTeleportDests].name)-1);
+    s_teleportDests[s_numTeleportDests].name[sizeof(s_teleportDests[s_numTeleportDests].name)-1]=0;
 
     if(argc == 4)
     {
-        strcpy(s_teleportDests[s_numTeleportDests].loc, argv[2]);
-        strcpy(s_teleportDests[s_numTeleportDests].zone, argv[3]);
+        strncpy(s_teleportDests[s_numTeleportDests].loc, argv[2], sizeof(s_teleportDests[s_numTeleportDests].loc)-1); s_teleportDests[s_numTeleportDests].loc[sizeof(s_teleportDests[s_numTeleportDests].loc)-1]=0;
+        strncpy(s_teleportDests[s_numTeleportDests].zone, argv[3], sizeof(s_teleportDests[s_numTeleportDests].zone)-1); s_teleportDests[s_numTeleportDests].zone[sizeof(s_teleportDests[s_numTeleportDests].zone)-1]=0;
         s_teleportDests[s_numTeleportDests].useLoc = true;
     }
     else
     {
         s_teleportDests[s_numTeleportDests].pos.Set((float)atof(argv[2]), (float)atof(argv[3]), (float)atof(argv[4]));
-        strcpy(s_teleportDests[s_numTeleportDests].zone, argv[5]);
+        strncpy(s_teleportDests[s_numTeleportDests].zone, argv[5], sizeof(s_teleportDests[s_numTeleportDests].zone)-1); s_teleportDests[s_numTeleportDests].zone[sizeof(s_teleportDests[s_numTeleportDests].zone)-1]=0;
         s_teleportDests[s_numTeleportDests].useLoc = false;
     }
     radDbgWatchAddFunction( argv[1], &DoTeleport, &s_teleportDests[s_numTeleportDests], "Teleport");
