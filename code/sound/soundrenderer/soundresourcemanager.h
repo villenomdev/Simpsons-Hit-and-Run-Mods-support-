@@ -34,7 +34,16 @@
 
 namespace Sound {
 
-const unsigned int MAX_SOUND_DATA_RESOURCES = 5000;
+// Vanilla creates roughly 4,300 of these (3,885 English dialog
+// resources alone), so 5,000 left almost no room for a main mod:
+// its dialog.spt only allocates for names vanilla does not already
+// have, and a large mod adds well over 700 new ones. Build 148
+// crashed exactly there (see CreateResourceData). 32,766 matches
+// the sound namespace BTree pool raised in round 50 -- every
+// resource data also needs one BTree node, and node indices are
+// short, so a larger array could never be registered by name.
+// At ~32 bytes per daSoundResourceData this costs about 1 MB.
+const unsigned int MAX_SOUND_DATA_RESOURCES = 32766;
 
 //=============================================================================
 // Prototypes
