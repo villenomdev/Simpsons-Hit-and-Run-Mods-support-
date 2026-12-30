@@ -171,6 +171,13 @@ void TalkToObjective::OnInitialize()
 {
     rAssert( mCharacterName );
 
+    // Re-entered after cancelling the dialogue stage (PrevStage):
+    // stale state from the previous activation must not leak in.
+    // mIsDisabled would suppress/duplicate the talk trigger, and a
+    // stale m_PrevActiveGameState would be restored on finalize.
+    mIsDisabled = false;
+    m_PrevActiveGameState = Input::ACTIVE_NONE;
+
     MEMTRACK_PUSH_GROUP( "Mission - TalkToObjective" );
 
     //Setup the target

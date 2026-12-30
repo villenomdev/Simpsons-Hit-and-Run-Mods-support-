@@ -36,6 +36,7 @@
 
 #include <worldsim/traffic/trafficmanager.h>
 #include <worldsim/vehiclecentral.h>
+#include <debug/gamelog.h>
 
 
 //MS11 Hack
@@ -249,7 +250,10 @@ void DialogueObjective::SetChar2Name( const char* name )
 //=============================================================================
 void DialogueObjective::SetDialogueName( const char* name )
 {
-    mDialogueName = ::radMakeKey32( name );
+    // Case-insensitive, matching DialogLine::parseConversationName.
+    mDialogueName = ::radMakeCaseInsensitiveKey32( name );
+    GameLog_Recordf( "Dialog", "SetDialogueInfo char1='%s' char2='%s' dialogue='%s' key=%u",
+                     mChar1Name, mChar2Name, name, mDialogueName );
 }
 
 //*****************************************************************************
