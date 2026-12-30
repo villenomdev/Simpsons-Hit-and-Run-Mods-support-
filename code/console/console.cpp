@@ -2017,6 +2017,7 @@ bool Console::Evaluate( const char* string, const char* fileName )
 
                         isConditional = true;
                         readEndBracketLevel++;
+                        GameLog_Recordf("Console", "Dispatch %s line %d argc %d arg1len %u", mArgv[0], mLineNumber, mArgc, (unsigned)(mArgc > 1 ? strlen(mArgv[1]) : 0));
                         conditionalResult = (mFunctionTable[i]->functionPointer.boolReturn)(mArgc, (const char**)mArgv);
                         if (negateCondition)
                             conditionalResult = (! conditionalResult);
@@ -2043,6 +2044,7 @@ bool Console::Evaluate( const char* string, const char* fileName )
                         isConditional = false;
                         negateCondition = false;
 
+                        GameLog_Recordf("Console", "Dispatch %s line %d argc %d arg1len %u", mArgv[0], mLineNumber, mArgc, (unsigned)(mArgc > 1 ? strlen(mArgv[1]) : 0));
                         (mFunctionTable[i]->functionPointer.voidReturn)(mArgc, (const char**)mArgv);
 
                         //see if the function was "exit"
