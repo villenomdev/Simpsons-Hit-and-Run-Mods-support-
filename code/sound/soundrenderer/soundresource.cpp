@@ -129,7 +129,18 @@ IDaSoundResourceData& daSoundResourceData::AddFilename
 
     rAssert( Sound::daSoundResourceManager::GetInstance( ) != NULL );
     rAssert( m_NumFiles < DASound_MaxNumSoundResourceFiles );
-    
+
+    if( m_NumFiles >= DASound_MaxNumSoundResourceFiles )
+    {
+        // m_pFileIds holds exactly DASound_MaxNumSoundResourceFiles
+        // entries and the assert is compiled out in release. A mod
+        // script redeclaring a resource appends files to the existing
+        // object, so a script with more AddFilename lines than the
+        // array holds would write past the allocation. Drop the
+        // extra variations instead.
+        return *this;
+    }
+
     m_pFileIds[ m_NumFiles ].m_pName = (char*) radMemoryAlloc( GMA_DEFAULT, strlen( newFileName ) + 1 );
     strcpy( m_pFileIds[ m_NumFiles ].m_pName, newFileName );
     m_pFileIds[ m_NumFiles ].m_Key = 0;
@@ -184,6 +195,11 @@ void daSoundResourceData::AddFilenameFromMod( const char* newFileName, float tri
             m_pFileIds[ i ].m_FromMod = true;
             return;
         }
+    }
+
+    if( m_NumFiles >= DASound_MaxNumSoundResourceFiles )
+    {
+        return;
     }
 
     AddFilename( newFileName, trim );
