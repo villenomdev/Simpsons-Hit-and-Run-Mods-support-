@@ -31,7 +31,7 @@ class TriggerLocator;
 class AnimEntityDSG;
 
 // somewhat arbitrary limit of MAX_ROADS way intersection.
-const int MAX_ROADS = 8;
+const int MAX_ROADS = 16;
 /*
 	AI is going to want to know these things about moving along a road:
 	1.  Am I at an intersection?

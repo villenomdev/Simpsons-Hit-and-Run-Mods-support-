@@ -197,6 +197,7 @@ Return:         void
 */
 void Intersection::AddRoadIn( Road *pRoad )
 {
+    if( mnRoadsIn >= MAX_ROADS ) { return; }
 	mRoadListIn[ mnRoadsIn ] = pRoad;
 	mnRoadsIn++;
 }
@@ -215,6 +216,7 @@ Return:         void
 */
 void Intersection::AddRoadOut( Road *pRoad )
 {
+    if( mnRoadsOut >= MAX_ROADS ) { return; }
 	mRoadListOut[ mnRoadsOut ] = pRoad;
 	mnRoadsOut++;
 }
