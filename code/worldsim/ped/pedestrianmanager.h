@@ -34,7 +34,7 @@ public:
     static const int MAX_MODELS_IN_USE = 4; // number of distinct models we can current support at a time
     static const int MAX_MODELS = 10; // num distinct models for 2 groups (while one takes over the other)
     static const int MAX_STRING_LEN = 64;
-    static const int MAX_MODEL_GROUPS = 10; // number of different groups we allow to be defined
+    static const int MAX_MODEL_GROUPS = 32; // number of different groups we allow to be defined
 
     static PedestrianManager* mInstance;
     static const float FADE_RADIUS;

@@ -1085,7 +1085,7 @@ void PedestrianManager::UnregisterAllModels()
 
 void PedestrianManager::SwitchModelGroup( int toGroupID )
 {
-    rAssert( 0 <= toGroupID && toGroupID < PedestrianManager::MAX_MODEL_GROUPS );
+    if( toGroupID < 0 || toGroupID >= PedestrianManager::MAX_MODEL_GROUPS ) { return; }
 #ifdef RAD_DEBUG
     CheckModelCounts();
 #endif 
@@ -1151,7 +1151,7 @@ int PedestrianManager::GetModelIDByName( const char* name )
 
 void PedestrianManager::SetModelGroup( int groupID, const ModelGroup& group )
 {
-    rAssert( 0 <= groupID && groupID < PedestrianManager::MAX_MODEL_GROUPS );
+    if( groupID < 0 || groupID >= PedestrianManager::MAX_MODEL_GROUPS ) { return; }
     rAssert( 0 <= group.numModels && group.numModels <= PedestrianManager::MAX_MODELS );
 
     mModelGroups[groupID].numModels = group.numModels;
