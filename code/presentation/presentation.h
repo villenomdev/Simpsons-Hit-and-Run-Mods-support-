@@ -206,6 +206,7 @@ class PresentationManager : public EventListener,
         TNAMEVECTOR mCameraForLineOfDialog;
         PresentationEvent::PresentationEventCallBack* mpPlayCallback;
         bool mInConversation : 1;
+        bool mConversationCleanupPending : 1;
         bool mWaitingOnFade  : 1;
         PresentationOverlay* mOverlay;
 };

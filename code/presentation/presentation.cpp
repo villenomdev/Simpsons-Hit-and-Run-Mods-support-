@@ -194,6 +194,7 @@ PresentationManager::PresentationManager() :
     mOverlay( 0 )
 {
     mInConversation = false;
+    mConversationCleanupPending = false;
     // mOldFOV= 0.0F;
 
     unsigned int i;
@@ -940,6 +941,7 @@ void PresentationManager::HandleEvent( EventEnum id, void* pEventData )
             
             //TO DO call Character eye blinking
             mInConversation =true;
+            mConversationCleanupPending = true;
 
 
             // make the talk-to NPC stand still 
@@ -1028,6 +1030,19 @@ void PresentationManager::HandleEvent( EventEnum id, void* pEventData )
         }
     case EVENT_CONVERSATION_DONE:
         {
+            if( !mConversationCleanupPending )
+            {
+                // Duplicate/spurious DONE (e.g. SKIP with no dialog
+                // playing, or mute-mode SoundManager also firing DONE):
+                // do not restore a stale camera or clear animators again.
+                GameLog_Recordf( "Conversation",
+                    "[Conversation] DONE ignored, no cleanup pending" );
+                break;
+            }
+            mConversationCleanupPending = false;
+            GameLog_Recordf( "Conversation",
+                "[Conversation] DONE cleanup, restoring camera %u",
+                mOldCamIndexNum );
             //change camera to previous
             
             if ( GetGameplayManager()->GetCurrentMission()->DialogueCharactersTeleported() )
