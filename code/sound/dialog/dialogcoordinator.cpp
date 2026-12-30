@@ -37,6 +37,7 @@
 #include <mission/conditions/missioncondition.h>
 #include <gameflow/gameflow.h>
 #include <presentation/tutorialmode.h>
+#include <debug/gamelog.h>
 
 
 
@@ -92,8 +93,8 @@ static tUID genericTrafficUIDs[] =
     tEntity::MakeUID( "traffic4" )
 };
 
-static radKey32 s_failDialog1 = ::radMakeKey32( "fail1" );
-static radKey32 s_failDialog2 = ::radMakeKey32( "fail2" );
+static radKey32 s_failDialog1 = ::radMakeCaseInsensitiveKey32( "fail1" );
+static radKey32 s_failDialog2 = ::radMakeCaseInsensitiveKey32( "fail2" );
 
 //******************************************************************************
 //
@@ -140,11 +141,11 @@ DialogCoordinator::DialogCoordinator( IRadNameSpace* namespaceObj ) :
             sprintf( buffer, "%sxbx", tutorialConvNames[i].convName );
 #endif
 
-            tutorialConvNames[i].convNameKey = ::radMakeKey32( buffer );
+            tutorialConvNames[i].convNameKey = ::radMakeCaseInsensitiveKey32( buffer );
         }
         else
         {
-            tutorialConvNames[i].convNameKey = ::radMakeKey32( tutorialConvNames[i].convName );
+            tutorialConvNames[i].convNameKey = ::radMakeCaseInsensitiveKey32( tutorialConvNames[i].convName );
         }
     }
 }
@@ -333,13 +334,21 @@ void DialogCoordinator::HandleEvent( EventEnum id, void* pEventData )
     else if( id == EVENT_CONVERSATION_SKIP )
     {
         //
-        // Stop anything that might be playing
+        // Stop anything that might be playing, and ALWAYS report the
+        // conversation done.  The letterbox Accept/Skip buttons send
+        // only this event; the old code emitted DONE only when a
+        // dialog element was actually playing, so when no conversation
+        // had matched/been queued (or it was queued but not yet
+        // playing) Accept did nothing at all and a Sunday-drive
+        // mission could not be accepted -- the player could only
+        // Cancel back to the talk-to stage.
         //
         dialogWasPlaying = m_playbackQueue->StopAllDialog();
-        if( dialogWasPlaying )
+        if( !dialogWasPlaying )
         {
-            GetEventManager()->TriggerEvent( EVENT_CONVERSATION_DONE );
+            GameLog_Recordf( "Dialog", "Conversation skip with nothing playing; finishing conversation anyway (accept/skip)" );
         }
+        GetEventManager()->TriggerEvent( EVENT_CONVERSATION_DONE );
     }
     else if( m_dialogOn )
     {
@@ -595,6 +604,10 @@ void DialogCoordinator::HandleEvent( EventEnum id, void* pEventData )
         if( dialog == NULL )
         {
             rDebugPrintf( "No dialog found for event %d\n", static_cast<int>( id ) );
+            if( id == EVENT_CONVERSATION_INIT_DIALOG )
+            {
+                GameLog_Recordf( "Dialog", "No dialogue lines queued for conversation key %u; Accept/Skip will finish the objective", convName );
+            }
         }
         else
         {

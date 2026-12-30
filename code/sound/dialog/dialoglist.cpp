@@ -37,6 +37,8 @@
 #include <string>
 
 extern bool radSdlDriveFindModFile( const char* rawFileName, char* outPath, size_t outSize );
+extern bool radSdlDriveFindModFileForSlot( int slot, const char* rawFileName, char* outPath, size_t outSize );
+#include <debug/gamelog.h>
 
 static std::map<tUID, tUID> s_ModOutfitMap;
 static bool s_ModOutfitMapLoaded = false;
@@ -68,10 +70,19 @@ static void LoadModOutfitMap()
     s_ModOutfitMap[tEntity::MakeUID("loushop")] = tEntity::MakeUID("lou");
     s_ModOutfitMap[tEntity::MakeUID("reward_loushop")] = tEntity::MakeUID("loushop");
 
-    // Dynamic scan for CustomDialogueCharacterCodes.ini
-    char iniPath[1024];
-    if( radSdlDriveFindModFile( "CustomDialogueCharacterCodes.ini", iniPath, sizeof(iniPath) ) )
+    // Dynamic scan for CustomDialogueCharacterCodes.ini,
+    // [NongenericOutfits] outfit=character, from BOTH active mod
+    // slots (base first, overlay wins on a duplicate outfit).  The
+    // old code used radSdlDriveFindModFile, which returns only the
+    // overlay slot's file when both mods provide one, silently
+    // dropping the base mod's outfit mappings.
+    for( int slot = 0; slot < 2; ++slot )
     {
+        char iniPath[1024];
+        if( !radSdlDriveFindModFileForSlot( slot, "CustomDialogueCharacterCodes.ini", iniPath, sizeof(iniPath) ) )
+        {
+            continue;
+        }
         FILE* fp = fopen( iniPath, "r" );
         if( fp )
         {
@@ -99,10 +110,17 @@ static void LoadModOutfitMap()
                         while( oEnd > outfit && ( *oEnd == ' ' || *oEnd == '\t' || *oEnd == '\r' || *oEnd == '\n' ) ) { *oEnd = '\0'; oEnd--; }
                         while( *character == ' ' || *character == '\t' ) character++;
                         char* cEnd = character + strlen(character) - 1;
-                        while( cEnd > character && ( *cEnd == ' ' || *cEnd == '\t' || *cEnd == '\r' || *cEnd == '\n' ) ) { *cEnd = '\0'; cEnd--; }
+                        while( cEnd > character && ( *cEnd == ' ' || *cEnd == '\t' || *cEnd == '\r' || *cEnd == '\n' || *cEnd == ';' || *cEnd == '#' ) ) { *cEnd = '\0'; cEnd--; }
+                        // Strip a trailing inline comment, if any.
+                        char* comment = strpbrk( character, ";#" );
+                        if( comment ) { *comment = '\0'; }
+                        cEnd = character + strlen(character) - 1;
+                        while( cEnd > character && ( *cEnd == ' ' || *cEnd == '\t' ) ) { *cEnd = '\0'; cEnd--; }
                         if( *outfit && *character )
                         {
                             s_ModOutfitMap[tEntity::MakeUID( outfit )] = tEntity::MakeUID( character );
+                            GameLog_Recordf( "Dialog", "CustomDialogueCharacterCodes: outfit '%s' -> character '%s' (mod slot %d)",
+                                             outfit, character, slot + 1 );
                         }
                     }
                 }
@@ -395,8 +413,8 @@ DialogList::DialogList()
     //
     if( s_introKey == 0 )
     {
-        s_introKey = ::radMakeKey32( "intro" );
-        s_aztecKey = ::radMakeKey32( "aztec" );
+        s_introKey = ::radMakeCaseInsensitiveKey32( "intro" );
+        s_aztecKey = ::radMakeCaseInsensitiveKey32( "aztec" );
         s_milhouseKey = tEntity::MakeUID( "milhouse" );
         s_nelsonKey = tEntity::MakeUID( "nelson" );
         s_raceZombie1 = tEntity::MakeUID( "zmale3" );
@@ -576,7 +594,7 @@ SelectableDialog* DialogList::FindDialogForEvent( EventEnum id,
                                                   radKey32 convKey,
                                                   bool isVillain )
 {
-    int mission;
+    int mission = -1;
     tUID char1UID;
     tUID char2UID;
     char nameBuffer[20];
@@ -601,6 +619,8 @@ SelectableDialog* DialogList::FindDialogForEvent( EventEnum id,
         rAssert( gameplayMgr != NULL );
 
         level = gameplayMgr->GetCurrentLevelIndex() - RenderEnums::L1;
+        if( level < 0 ) level = 0;
+        if( level >= GameplayManager::MAX_LEVELS ) level = GameplayManager::MAX_LEVELS - 1;
         missionObj = gameplayMgr->GetCurrentMission();
     }
 
@@ -699,7 +719,7 @@ SelectableDialog* DialogList::FindDialogForEvent( EventEnum id,
                     //
                     aztecNumber = ( rand() % 4 ) + 1;
                     sprintf( nameBuffer, "aztec%d", aztecNumber );
-                    convKey = ::radMakeKey32( nameBuffer );
+                    convKey = ::radMakeCaseInsensitiveKey32( nameBuffer );
                 }
             }
 
@@ -761,7 +781,81 @@ SelectableDialog* DialogList::FindDialogForEvent( EventEnum id,
         }
     }
 
+    if( dialogMatch == NULL && convName != 0
+        && ( id == EVENT_CONVERSATION_INIT_DIALOG
+             || id == EVENT_IN_GAMEPLAY_CONVERSATION
+             || id == EVENT_TUTORIAL_DIALOG_PLAY ) )
+    {
+        // The script explicitly named this conversation
+        // (SetDialogueInfo / bonus / completion / countdown / shop /
+        // interior dialog).  If the participant-character match failed
+        // -- e.g. a mod speaker whose model/outfit/code mapping does
+        // not line up with the filename code -- playing the named
+        // conversation is still what the script asked for.  The old
+        // behaviour returned NULL, so no line was queued, the
+        // letterbox Accept/Skip never produced
+        // EVENT_CONVERSATION_DONE, and a Sunday-drive mission could
+        // not be accepted at all.  Search by name in the same order,
+        // then every mission list (level/mission suffix mismatch).
+        if( mission >= 0 && mission <= GameplayManager::MAX_MISSIONS )
+        {
+            dialogMatch = searchDialogListByConversationName( id, convName, m_missionLists[level][mission] );
+        }
+        if( dialogMatch == NULL )
+        {
+            dialogMatch = searchDialogListByConversationName( id, convName, m_missionLists[level][0] );
+        }
+        if( dialogMatch == NULL )
+        {
+            dialogMatch = searchDialogListByConversationName( id, convName, m_genericDialogList );
+        }
+        for( int l = 0; dialogMatch == NULL && l < GameplayManager::MAX_LEVELS; ++l )
+        {
+            for( int m = 0; dialogMatch == NULL && m <= GameplayManager::MAX_MISSIONS; ++m )
+            {
+                dialogMatch = searchDialogListByConversationName( id, convName, m_missionLists[l][m] );
+            }
+        }
+        if( dialogMatch != NULL )
+        {
+            GameLog_Recordf( "Dialog", "Conversation key %u matched by name only (character match failed) at level %d mission %d; playing it as scripted",
+                             convName, level + 1, mission );
+        }
+        else if( id == EVENT_CONVERSATION_INIT_DIALOG )
+        {
+            GameLog_Recordf( "Dialog", "No conversation found for key %u at level %d mission %d; letterbox Accept/Skip will finish the dialogue objective",
+                             convName, level + 1, mission );
+        }
+    }
+
     return( dialogMatch );
+}
+
+//=============================================================================
+// DialogList::searchDialogListByConversationName
+//=============================================================================
+// Description: Find a dialog by event + conversation name only,
+//              ignoring participant characters.
+//
+// Parameters:  id - event, convName - conversation name key, list
+//
+// Return:      matching SelectableDialog or NULL
+//
+//=============================================================================
+SelectableDialog* DialogList::searchDialogListByConversationName( EventEnum id, radKey32 convName,
+                                                                  SelectableDialogList& list )
+{
+    SelectableDialogList::const_iterator iter = list.begin();
+    for( ; iter != list.end(); ++iter )
+    {
+        SelectableDialog* currentDialog = *iter;
+        if( currentDialog->GetEvent() == id
+            && currentDialog->GetConversationName() == convName )
+        {
+            return( currentDialog );
+        }
+    }
+    return( NULL );
 }
 
 //=============================================================================
@@ -838,10 +932,10 @@ Character* DialogList::GetStinkySkinPointer( tUID charUID )
 bool DialogList::hasOneLinerPrefix( const char* name )
 {
     return( ( name[1] == '_' )
-            && ( ( name[0] == 'W' )
-                 || ( name[0] == 'D' )
-                 || ( name[0] == 'P' )
-                 || ( name[0] == 'V' ) ) );
+            && ( ( name[0] == 'W' ) || ( name[0] == 'w' )
+                 || ( name[0] == 'D' ) || ( name[0] == 'd' )
+                 || ( name[0] == 'P' ) || ( name[0] == 'p' )
+                 || ( name[0] == 'V' ) || ( name[0] == 'v' ) ) );
 }
 
 //=============================================================================
@@ -1291,7 +1385,10 @@ bool DialogList::characterMatches( tUID characterUID, SelectableDialog* dialog,
         }
     }
 
-    return( dialog->UsesCharacter( effectiveUID ) );
+    // Also accept the unmapped UID: a mod may code its lines for the
+    // outfit/model name itself rather than the mapped character.
+    return( dialog->UsesCharacter( effectiveUID )
+            || ( effectiveUID != characterUID && dialog->UsesCharacter( characterUID ) ) );
 }
 
 //=============================================================================

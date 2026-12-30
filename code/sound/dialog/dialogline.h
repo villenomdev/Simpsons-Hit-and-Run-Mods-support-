@@ -155,12 +155,12 @@ class DialogLine : public PlayableDialog
         // Position within conversation if this is a conversation line
         //
         
-        char m_conversationPosition;
+        short m_conversationPosition;
         
         //
         // Character that this line belongs to
         //
-        char m_characterIndex;        
+        short m_characterIndex;
 };
 
 inline radKey32 DialogLine::GetConversationName( )

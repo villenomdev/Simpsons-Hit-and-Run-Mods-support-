@@ -59,8 +59,8 @@ class DialogList
         bool isIndividualLine( IDaSoundResource* resource );
         bool isConversationLine( IDaSoundResource* resource );
 
-        bool hasConversationPrefix( const char* name ) 
-            { return( ( name[0] == 'C' ) && ( name[1] == '_' ) ); }
+        bool hasConversationPrefix( const char* name )
+            { return( ( ( name[0] == 'C' ) || ( name[0] == 'c' ) ) && ( name[1] == '_' ) ); }
         bool hasOneLinerPrefix( const char* name );
         unsigned int underscoreCount( const char* name );
 
@@ -76,6 +76,9 @@ class DialogList
                                             radKey32 convName, bool isVillain );
 
         bool characterMatches( tUID characterUID, SelectableDialog* dialog, bool fuzzyPedMatch );
+
+        SelectableDialog* searchDialogListByConversationName( EventEnum id, radKey32 convName,
+                                                              SelectableDialogList& list );
 
         tUID getPuppetUID( Character* characterPtr );
 

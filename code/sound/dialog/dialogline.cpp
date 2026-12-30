@@ -30,6 +30,18 @@
 
 #include <mission/gameplaymanager.h>
 #include <worldsim/character/character.h>
+#include <debug/gamelog.h>
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <deque>
+#include <string>
+#include <vector>
+
+extern bool radSdlDriveFindModFileForSlot( int slot, const char* rawFileName, char* outPath, size_t outSize );
 
 //******************************************************************************
 //
@@ -166,6 +178,94 @@ CharacterTableEntry characterTable[] =
 
 static unsigned int characterTableLength = sizeof( characterTable ) / sizeof( CharacterTableEntry );
 
+// Lucas' Mod Launcher "CustomDialogueCharacterCodes" hack, [CharacterCodes]
+// section: character=code (e.g. "hank=Hnk").  Conversation/one-liner
+// filenames carry the code, and the code must resolve to the character
+// name whose UID the dialogue search matches against.  This used to be
+// missing entirely: only a few codes from one mod were hardcoded in the
+// table above, so any other mod's custom speaker got m_characterIndex=-1,
+// GetCharacterUID()=0, and its conversation could never match either
+// participant -- no lines played and, because nothing was queued, the
+// letterbox Accept/Skip (EVENT_CONVERSATION_SKIP) never produced
+// EVENT_CONVERSATION_DONE, so the mission could not be accepted either.
+// The table is therefore built dynamically from the ini of BOTH active
+// mod slots (slot 2 overlay wins on a duplicate code), on top of the
+// vanilla + previously hardcoded entries.
+static std::vector<CharacterTableEntry> s_characterTable;
+static std::deque<std::string> s_characterStrings; // deque: c_str() stays valid
+static bool s_tablesInitialized = false;
+
+static std::string TrimDialogIniValue( const std::string& in )
+{
+    size_t first = in.find_first_not_of( " \t\r\n\"" );
+    if( first == std::string::npos ) return std::string();
+    size_t last = in.find_last_not_of( " \t\r\n\"" );
+    return in.substr( first, last - first + 1 );
+}
+
+static void AddCustomCharacterCode( const std::string& character, const std::string& code )
+{
+    if( character.empty() || code.empty() ) return;
+    radKey32 codeKey = ::radMakeCaseInsensitiveKey32( code.c_str() );
+    for( size_t i = 0; i < s_characterTable.size(); ++i )
+    {
+        if( s_characterTable[i].characterKey == codeKey )
+        {
+            // Overlay (or later) definition wins for this code.
+            s_characterStrings.push_back( character );
+            s_characterTable[i].realCharacterName = s_characterStrings.back().c_str();
+            s_characterTable[i].realCharacterUID = tEntity::MakeUID( character.c_str() );
+            GameLog_Recordf( "Dialog", "CustomDialogueCharacterCodes: code '%s' -> character '%s' (redefined)",
+                             code.c_str(), character.c_str() );
+            return;
+        }
+    }
+    s_characterStrings.push_back( code );
+    const char* codeStr = s_characterStrings.back().c_str();
+    s_characterStrings.push_back( character );
+    const char* charStr = s_characterStrings.back().c_str();
+    CharacterTableEntry entry;
+    entry.realCharacterUID = tEntity::MakeUID( character.c_str() );
+    entry.characterString = codeStr;
+    entry.characterKey = codeKey;
+    entry.realCharacterName = charStr;
+    s_characterTable.push_back( entry );
+    GameLog_Recordf( "Dialog", "CustomDialogueCharacterCodes: code '%s' -> character '%s'",
+                     code.c_str(), character.c_str() );
+}
+
+static void LoadCustomCharacterCodesForSlot( int slot )
+{
+    char iniPath[1024];
+    if( !radSdlDriveFindModFileForSlot( slot, "CustomDialogueCharacterCodes.ini", iniPath, sizeof( iniPath ) ) )
+    {
+        return;
+    }
+    FILE* fp = fopen( iniPath, "r" );
+    if( fp == NULL ) return;
+    char line[512];
+    bool inCharacterCodes = false;
+    while( fgets( line, sizeof( line ), fp ) != NULL )
+    {
+        std::string text = TrimDialogIniValue( line );
+        if( text.empty() || text[0] == ';' || text[0] == '#' ) continue;
+        if( text[0] == '[' )
+        {
+            inCharacterCodes = ( strncasecmp( text.c_str(), "[CharacterCodes]", 16 ) == 0 );
+            continue;
+        }
+        if( !inCharacterCodes ) continue;
+        size_t eq = text.find( '=' );
+        if( eq == std::string::npos ) continue;
+        std::string character = TrimDialogIniValue( text.substr( 0, eq ) );
+        std::string code = TrimDialogIniValue( text.substr( eq + 1 ) );
+        size_t comment = code.find_first_of( ";#" );
+        if( comment != std::string::npos ) code = TrimDialogIniValue( code.substr( 0, comment ) );
+        AddCustomCharacterCode( character, code );
+    }
+    fclose( fp );
+}
+
 //
 // The food guys
 //
@@ -202,13 +302,7 @@ DialogLine::DialogLine( IDaSoundResource* resource )
     m_conversationPosition = NOT_CONVERSATION_LINE;
     m_ConversationName = 0;
     
-    static bool tablesInitialized = false;
-
-    if( !tablesInitialized )
-    {
-        initializeTables();
-        tablesInitialized = true;
-    }
+    initializeTables();
 
     parseResourceFilename();
 }
@@ -381,6 +475,14 @@ unsigned int DialogLine::GetEventTableSize()
 //=============================================================================
 const CharacterTableEntry* DialogLine::GetCharacterTableEntry( unsigned int index )
 {
+    // initializeTables is a private instance method; the table is built
+    // by the first DialogLine construction, which precedes any lookup
+    // during OrganizeDialog.  Before that, serve the static table.
+    if( !s_characterTable.empty() )
+    {
+        if( index >= s_characterTable.size() ) return( NULL );
+        return( &(s_characterTable[index]) );
+    }
     if( index >= characterTableLength )
     {
         return( NULL );
@@ -403,6 +505,10 @@ const CharacterTableEntry* DialogLine::GetCharacterTableEntry( unsigned int inde
 //=============================================================================
 unsigned int DialogLine::GetCharacterTableSize()
 {
+    if( !s_characterTable.empty() )
+    {
+        return( static_cast<unsigned int>( s_characterTable.size() ) );
+    }
     return( characterTableLength );
 }
 
@@ -480,13 +586,16 @@ void DialogLine::parseConversationName( )
     fieldFound = getNameField( filenameBuffer, 0, fieldBuffer, FIELD_BUFFER_LEN );
     rAssert( fieldFound );
 
-    if( ( fieldBuffer[0] == 'C') && ( fieldBuffer[1] == '\0' ) )
+    if( ( ( fieldBuffer[0] == 'C' ) || ( fieldBuffer[0] == 'c' ) ) && ( fieldBuffer[1] == '\0' ) )
     {
         //
-        // Conversation line
+        // Conversation line.  The name key is case-insensitive so a
+        // script's SetDialogueInfo(..., "Name", ...) matches a file
+        // named C_name_1_convinit_... (and vice versa); every producer
+        // of a conversation-name key uses the same function.
         //
         fieldFound = getNameField( filenameBuffer, 1, fieldBuffer, FIELD_BUFFER_LEN );
-        m_ConversationName = radMakeKey32( fieldBuffer );
+        m_ConversationName = ::radMakeCaseInsensitiveKey32( fieldBuffer );
     }
     else
     {
@@ -701,7 +810,7 @@ void DialogLine::parseResourceFilename()
     fieldFound = getNameField( filenameBuffer, 0, fieldBuffer, FIELD_BUFFER_LEN );
     rAssert( fieldFound );
 
-    if( ( fieldBuffer[0] == 'C') && ( fieldBuffer[1] == '\0' ) )
+    if( ( ( fieldBuffer[0] == 'C' ) || ( fieldBuffer[0] == 'c' ) ) && ( fieldBuffer[1] == '\0' ) )
     {
         //
         // Conversation line
@@ -732,7 +841,7 @@ void DialogLine::matchRoleField( const char* filename, int field )
     fieldFound = getNameField( filename, field, buffer, FIELD_BUFFER_LEN );
     rAssert( fieldFound );
 
-    switch( buffer[0] )
+    switch( toupper( static_cast<unsigned char>( buffer[0] ) ) )
     {
     case 'W':
         m_role = ROLE_WALKER;
@@ -811,10 +920,10 @@ void DialogLine::matchOrderField( const char* filename, int field )
     fieldFound = getNameField( filename, field, buffer, FIELD_BUFFER_LEN );
     rAssert( fieldFound );
 
-    rAssert( buffer[0] >= '0' );
-    rAssert( buffer[0] <= '9' );
-
-    m_conversationPosition = buffer[0] - '0';
+    // Position may be multi-digit in mod conversations (...,_10_,...);
+    // the old single-digit parse collapsed 10..19 onto 1 and broke
+    // conversation ordering/completeness.
+    m_conversationPosition = static_cast<short>( atoi( buffer ) );
 }
 
 //=============================================================================
@@ -842,17 +951,35 @@ void DialogLine::matchCharacterField( const char* filename, int field )
     rAssert( fieldFound );
 
     fieldKey = ::radMakeCaseInsensitiveKey32( buffer );
-    for( i = 0; i < characterTableLength; i++ )
+    unsigned int tableSize = GetCharacterTableSize();
+    for( i = 0; i < tableSize; i++ )
     {
-        if( fieldKey == characterTable[i].characterKey )
+        const CharacterTableEntry* entry = GetCharacterTableEntry( i );
+        if( entry != NULL && fieldKey == entry->characterKey )
         {
-            m_characterIndex = i;
+            m_characterIndex = static_cast<short>( i );
             break;
         }
     }
 
-    rAssert( ( i < characterTableLength )
-             || ( filename[0] != 'C' ) );
+    if( i >= tableSize )
+    {
+        // Unknown speaker code: this line can never match a character.
+        // Log each distinct code once so the gamelog names it instead
+        // of the conversation silently never playing.
+        static std::vector<radKey32> s_loggedUnknownCodes;
+        bool alreadyLogged = false;
+        for( size_t k = 0; k < s_loggedUnknownCodes.size(); ++k )
+        {
+            if( s_loggedUnknownCodes[k] == fieldKey ) { alreadyLogged = true; break; }
+        }
+        if( !alreadyLogged && s_loggedUnknownCodes.size() < 64 )
+        {
+            s_loggedUnknownCodes.push_back( fieldKey );
+            GameLog_Recordf( "Dialog", "Unknown dialogue character code '%s' in '%s' (no [CharacterCodes] entry); line cannot match a character",
+                             buffer, filename );
+        }
+    }
 }
 
 //=============================================================================
@@ -878,7 +1005,7 @@ void DialogLine::matchLevelField( const char* filename, int field )
 
     if( fieldFound )
     {
-        if( ( buffer[0] == 'L' ) 
+        if( ( ( buffer[0] == 'L' ) || ( buffer[0] == 'l' ) )
             && ( buffer[1] >= '0' )
             && ( buffer[1] <= '9' ) )
         {
@@ -886,39 +1013,58 @@ void DialogLine::matchLevelField( const char* filename, int field )
             // Level number, start to string is "Lx"
             //
             m_levelNum = buffer[1] - '0';
-            rAssert( m_levelNum > 0 );
-            rAssert( m_levelNum < GameplayManager::MAX_LEVELS );
+            if( m_levelNum <= 0 || m_levelNum > GameplayManager::MAX_LEVELS )
+            {
+                // Out-of-range level would index past the mission
+                // dialog lists in OrganizeDialog; keep the line in
+                // the generic list instead of dropping/corrupting.
+                m_levelNum = NO_LEVEL;
+                m_missionNum = NO_MISSION;
+                return;
+            }
 
             if( strlen( buffer ) >= 4 )
             {
                 //
                 // Level and mission, expected string is "LxMy"
+                // (mission number may be multi-digit in mods)
                 //
-                rAssert( ( buffer[2] == 'M' ) || ( buffer[2] == 'B' ) || ( buffer[2] == 'R' ) || ( buffer[2] == 'T' ) );
-                m_missionNum = buffer[3] - '0';
-                rAssert( m_missionNum >= 1 );
-                rAssert( m_missionNum <= 7 );
+                char kind = static_cast<char>( toupper( static_cast<unsigned char>( buffer[2] ) ) );
+                m_missionNum = atoi( buffer + 3 );
+                if( m_missionNum < 1 )
+                {
+                    m_missionNum = NO_MISSION;
+                    return;
+                }
 
                 //
                 // Bonus == 8
                 // Races == 9-11
                 // Tutorial == 12
                 //
-                if( buffer[2] == 'B' )
+                if( kind == 'B' )
                 {
-                    rAssert( m_missionNum == 1 );
                     m_missionNum = BONUS_MISSION_NUMBER;
                 }
-                else if( buffer[2] == 'R' )
+                else if( kind == 'R' )
                 {
-                    rAssert( m_missionNum >= 1 );
-                    rAssert( m_missionNum <= 3 );
-                    m_missionNum += FIRST_RACE_MISSION_NUMBER - 1;
+                    if( m_missionNum >= 1 && m_missionNum <= 3 )
+                    {
+                        m_missionNum += FIRST_RACE_MISSION_NUMBER - 1;
+                    }
+                    else
+                    {
+                        m_missionNum = NO_MISSION;
+                    }
                 }
-                else if( buffer[2] == 'T' )
+                else if( kind == 'T' )
                 {
-                    rAssert( m_missionNum == 1 );
                     m_missionNum = TUTORIAL_MISSION_NUMBER;
+                }
+                else if( kind != 'M' || m_missionNum > GameplayManager::MAX_MISSIONS )
+                {
+                    // Unknown kind / out-of-range mission: level list.
+                    m_missionNum = NO_MISSION;
                 }
             }
             else
@@ -993,6 +1139,9 @@ bool DialogLine::getNameField( const char* filename, int field, char* buffer, in
 //=============================================================================
 void DialogLine::initializeTables()
 {
+    if( s_tablesInitialized ) return;
+    s_tablesInitialized = true;
+
     unsigned int i;
 
     for( i = 0; i < eventTableLength; i++ )
@@ -1000,11 +1149,20 @@ void DialogLine::initializeTables()
         eventTable[i].eventKey = ::radMakeCaseInsensitiveKey32( eventTable[i].eventString );
     }
 
+    s_characterTable.clear();
     for( i = 0; i < characterTableLength; i++ )
     {
         characterTable[i].characterKey = ::radMakeCaseInsensitiveKey32( characterTable[i].characterString );
         characterTable[i].realCharacterUID = tEntity::MakeUID( characterTable[i].realCharacterName );
+        s_characterTable.push_back( characterTable[i] );
     }
+
+    // CustomDialogueCharacterCodes [CharacterCodes] from both mod
+    // slots, base first so the overlay slot wins on duplicates.
+    LoadCustomCharacterCodesForSlot( 0 );
+    LoadCustomCharacterCodesForSlot( 1 );
+    GameLog_Recordf( "Dialog", "Dialogue character table: %u codes (%u vanilla/hardcoded)",
+                     static_cast<unsigned int>( s_characterTable.size() ), characterTableLength );
 }
 
 tUID DialogLine::GetCharacterUID( void )
@@ -1014,8 +1172,12 @@ tUID DialogLine::GetCharacterUID( void )
         return 0;
     }
 
-    tUID uid = characterTable[ m_characterIndex ].realCharacterUID;
-    return uid;
+    const CharacterTableEntry* entry = GetCharacterTableEntry( static_cast<unsigned int>( m_characterIndex ) );
+    if( entry == NULL )
+    {
+        return 0;
+    }
+    return static_cast<tUID>( entry->realCharacterUID );
 }
 
 tUID DialogLine::GetDialogLineCharacterUID( unsigned int lineNum )
