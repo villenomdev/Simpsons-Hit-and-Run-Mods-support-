@@ -17,6 +17,11 @@ extern "C" {
 #include <algorithm>
 #include <vector>
 #include <fstream>
+#include <set>
+
+#if defined(RAD_ANDROID)
+extern "C" __attribute__((weak)) int SDL_ShowSimpleMessageBox( unsigned int, const char*, const char*, void* );
+#endif
 
 #if defined(RAD_ANDROID)
 #include <android/log.h>
@@ -179,7 +184,7 @@ static int Lua_SetConditionalParameter( lua_State* L )
 
 static int Lua_GetMainMod( lua_State* L )
 {
-    lua_pushstring( L, ModLoaderLua::GetInstance().GetActiveModName().c_str() );
+    lua_pushstring( L, ModLoaderLua::GetInstance().GetMainModName().c_str() );
     return 1;
 }
 
@@ -242,7 +247,7 @@ static int Lua_IsHackLoaded( lua_State* L )
 static int Lua_IsModEnabled( lua_State* L )
 {
     const char* name = luaL_checkstring( L, 1 );
-    bool enabled = ( strcasecmp( name, ModLoaderLua::GetInstance().GetActiveModName().c_str() ) == 0 );
+    bool enabled = ModLoaderLua::GetInstance().IsModEnabled( name );
     lua_pushboolean( L, enabled ? 1 : 0 );
     return 1;
 }
@@ -251,9 +256,12 @@ static int Lua_GetEnabledMods( lua_State* L )
 {
     if( lua_isfunction( L, 1 ) )
     {
-        lua_pushvalue( L, 1 );
-        lua_pushstring( L, ModLoaderLua::GetInstance().GetActiveModName().c_str() );
-        lua_pcall( L, 1, 0, 0 );
+        for( int i = 0; i < ModLoaderLua::GetInstance().GetEnabledModCount(); ++i )
+        {
+            lua_pushvalue( L, 1 );
+            lua_pushstring( L, ModLoaderLua::GetInstance().GetEnabledModName( i ).c_str() );
+            if( lua_pcall( L, 1, 0, 0 ) != LUA_OK ) lua_pop( L, 1 );
+        }
     }
     return 0;
 }
@@ -493,6 +501,7 @@ ModLoaderLua& ModLoaderLua::GetInstance()
 ModLoaderLua::ModLoaderLua()
     : m_pLuaState( NULL )
     , m_initialized( false )
+    , m_currentSlot( -1 )
 {
 }
 
@@ -515,31 +524,115 @@ void ModLoaderLua::Reset()
 {
     CloseLuaState();
     m_rules.clear();
-    m_modsDir.clear();
-    m_activeModName.clear();
-    m_activeModPath.clear();
+    m_contexts[0] = ModLuaContext();
+    m_contexts[1] = ModLuaContext();
+    m_currentSlot = -1;
     m_gameDirPath.clear();
     m_cacheDir.clear();
-    m_modTitle.clear();
-    m_modVersion.clear();
-    m_settings.clear();
-    m_requiredHacks.clear();
+}
+
+const ModLuaContext* ModLoaderLua::CurrentContext() const
+{
+    if( m_currentSlot >= 0 && m_currentSlot < 2 && !m_contexts[m_currentSlot].name.empty() )
+        return &m_contexts[m_currentSlot];
+    return MainContext();
+}
+
+const ModLuaContext* ModLoaderLua::MainContext() const
+{
+    for( int slot = 0; slot < 2; ++slot )
+        if( m_contexts[slot].isMain && !m_contexts[slot].name.empty() ) return &m_contexts[slot];
+    for( int slot = 0; slot < 2; ++slot )
+        if( !m_contexts[slot].name.empty() ) return &m_contexts[slot];
+    return NULL;
+}
+
+const std::string& ModLoaderLua::GetActiveModPath() const
+{
+    static const std::string empty;
+    const ModLuaContext* c = CurrentContext();
+    return c ? c->path : empty;
+}
+const std::string& ModLoaderLua::GetActiveModName() const
+{
+    static const std::string empty;
+    const ModLuaContext* c = CurrentContext();
+    return c ? c->name : empty;
+}
+const std::string& ModLoaderLua::GetModTitle() const
+{
+    static const std::string empty;
+    const ModLuaContext* c = CurrentContext();
+    return c ? c->title : empty;
+}
+const std::string& ModLoaderLua::GetModVersion() const
+{
+    static const std::string empty;
+    const ModLuaContext* c = CurrentContext();
+    return c ? c->version : empty;
+}
+const std::string& ModLoaderLua::GetMainModName() const
+{
+    static const std::string empty;
+    const ModLuaContext* c = MainContext();
+    if( c == NULL ) return empty;
+    return c->internalName.empty() ? c->name : c->internalName;
+}
+bool ModLoaderLua::IsModEnabled( const char* name ) const
+{
+    if( name == NULL ) return false;
+    for( int slot = 0; slot < 2; ++slot )
+    {
+        const ModLuaContext& c = m_contexts[slot];
+        if( c.name.empty() ) continue;
+        if( strcasecmp( name, c.name.c_str() ) == 0 ||
+            (!c.title.empty() && strcasecmp( name, c.title.c_str() ) == 0) ||
+            (!c.internalName.empty() && strcasecmp( name, c.internalName.c_str() ) == 0) )
+            return true;
+    }
+    return false;
+}
+int ModLoaderLua::GetEnabledModCount() const
+{
+    int n = 0;
+    for( int slot = 0; slot < 2; ++slot ) if( !m_contexts[slot].name.empty() ) ++n;
+    return n;
+}
+const std::string& ModLoaderLua::GetEnabledModName( int index ) const
+{
+    static const std::string empty;
+    for( int slot = 0; slot < 2; ++slot )
+    {
+        if( m_contexts[slot].name.empty() ) continue;
+        if( index == 0 ) return m_contexts[slot].name;
+        --index;
+    }
+    return empty;
 }
 
 bool ModLoaderLua::GetSetting( const std::string& name, ModSetting& outSetting ) const
 {
-    for( auto it = m_settings.begin(); it != m_settings.end(); ++it )
+    // A running script only sees its own mod's settings; outside
+    // script execution the overlay wins, like file resolution.
+    int order[2] = { m_currentSlot, 1 - m_currentSlot };
+    int count = 1;
+    if( m_currentSlot < 0 ) { order[0] = 1; order[1] = 0; count = 2; }
+    for( int k = 0; k < count; ++k )
     {
-        if( strcasecmp( it->first.c_str(), name.c_str() ) == 0 )
+        const std::map<std::string, ModSetting>& settings = m_contexts[order[k]].settings;
+        for( auto it = settings.begin(); it != settings.end(); ++it )
         {
-            outSetting = it->second;
-            return true;
+            if( strcasecmp( it->first.c_str(), name.c_str() ) == 0 )
+            {
+                outSetting = it->second;
+                return true;
+            }
         }
     }
     return false;
 }
 
-void ModLoaderLua::ParseMetaIni( const std::string& metaPath )
+void ModLoaderLua::ParseMetaIni( int slot, const std::string& metaPath )
 {
     std::ifstream file( metaPath.c_str() );
     if( !file.is_open() ) return;
@@ -548,7 +641,7 @@ void ModLoaderLua::ParseMetaIni( const std::string& metaPath )
     std::string currentSection;
     std::map<std::string, std::string> currentSectionKeys;
 
-    auto finishSection = [this, &currentSection, &currentSectionKeys]()
+    auto finishSection = [this, slot, &currentSection, &currentSectionKeys]()
     {
         if( strcasecmp( currentSection.c_str(), "Setting" ) == 0 )
         {
@@ -566,7 +659,7 @@ void ModLoaderLua::ParseMetaIni( const std::string& metaPath )
                     s.defaultValue = ( strcasecmp( s.type.c_str(), "TickBox" ) == 0 ) ? "0" : "";
                 }
                 s.currentValue = s.defaultValue;
-                m_settings[s.name] = s;
+                m_contexts[slot].settings[s.name] = s;
                 MOD_LOGI("[ModLoaderLua] Setting '%s' (type: %s, default: %s)",
                          s.name.c_str(), s.type.c_str(), s.defaultValue.c_str());
             }
@@ -575,11 +668,20 @@ void ModLoaderLua::ParseMetaIni( const std::string& metaPath )
         {
             if( currentSectionKeys.find( "Title" ) != currentSectionKeys.end() )
             {
-                m_modTitle = currentSectionKeys["Title"];
+                m_contexts[slot].title = currentSectionKeys["Title"];
             }
             if( currentSectionKeys.find( "Version" ) != currentSectionKeys.end() )
             {
-                m_modVersion = currentSectionKeys["Version"];
+                m_contexts[slot].version = currentSectionKeys["Version"];
+            }
+            if( currentSectionKeys.find( "InternalName" ) != currentSectionKeys.end() )
+            {
+                m_contexts[slot].internalName = currentSectionKeys["InternalName"];
+            }
+            if( currentSectionKeys.find( "Main" ) != currentSectionKeys.end() )
+            {
+                const std::string& v = currentSectionKeys["Main"];
+                m_contexts[slot].isMain = ( v == "1" || strcasecmp( v.c_str(), "true" ) == 0 );
             }
         }
         currentSectionKeys.clear();
@@ -616,7 +718,7 @@ void ModLoaderLua::ParseMetaIni( const std::string& metaPath )
                 // keep only the last one; collect every occurrence.
                 if( strcasecmp( k.c_str(), "RequiredHack" ) == 0 )
                 {
-                    m_requiredHacks.push_back( v );
+                    m_contexts[slot].requiredHacks.push_back( v );
                     MOD_LOGI( "[ModLoaderLua] RequiredHack '%s'", v.c_str() );
                 }
             }
@@ -626,6 +728,11 @@ void ModLoaderLua::ParseMetaIni( const std::string& metaPath )
 }
 
 void ModLoaderLua::AddPathHandler( const std::string& pattern, const std::string& scriptPath )
+{
+    AddPathHandlerForSlot( 0, pattern, scriptPath );
+}
+
+void ModLoaderLua::AddPathHandlerForSlot( int slot, const std::string& pattern, const std::string& scriptPath )
 {
     std::string normPattern;
     normPattern.reserve( pattern.size() );
@@ -666,8 +773,9 @@ void ModLoaderLua::AddPathHandler( const std::string& pattern, const std::string
     ModPathHandlerRule rule;
     rule.pattern = normPattern;
     rule.scriptPath = normScript;
+    rule.ownerSlot = ( slot == 1 ) ? 1 : 0;
     m_rules.push_back( rule );
-    MOD_LOGI("[ModLoaderLua] Registered PathHandler: '%s' -> '%s'", normPattern.c_str(), normScript.c_str());
+    MOD_LOGI("[ModLoaderLua] Registered PathHandler mod %d: '%s' -> '%s'", rule.ownerSlot + 1, normPattern.c_str(), normScript.c_str());
 }
 
 void ModLoaderLua::ClearPathHandlers()
@@ -748,91 +856,108 @@ bool ModLoaderLua::InitLuaState()
 
     m_pLuaState = L;
 
-    // Run CustomFiles.lua if present
-    std::string cfLua = m_activeModPath + "/CustomFiles.lua";
-    if( access( cfLua.c_str(), R_OK ) != 0 )
+    // Run each mod's CustomFiles.lua low->high in the shared state,
+    // with owner context set so GetModPath/GetSetting answer per mod.
+    for( int slot = 0; slot < 2; ++slot )
     {
-        cfLua = m_activeModPath + "/CustomFiles/CustomFiles.lua";
-    }
-    if( access( cfLua.c_str(), R_OK ) != 0 )
-    {
-        cfLua = m_activeModPath + "/" + m_activeModName + "/CustomFiles.lua";
-    }
-
-    if( access( cfLua.c_str(), R_OK ) == 0 )
-    {
-        MOD_LOGI("[ModLoaderLua] Executing CustomFiles.lua: '%s'", cfLua.c_str());
-        int res = luaL_dofile( L, cfLua.c_str() );
-        if( res != LUA_OK )
+        const ModLuaContext& ctx = m_contexts[slot];
+        if( ctx.name.empty() || ctx.path.empty() ) continue;
+        std::string cfLua = ctx.path + "/CustomFiles.lua";
+        if( access( cfLua.c_str(), R_OK ) != 0 ) cfLua = ctx.path + "/CustomFiles/CustomFiles.lua";
+        if( access( cfLua.c_str(), R_OK ) != 0 ) cfLua = ctx.path + "/" + ctx.name + "/CustomFiles.lua";
+        if( access( cfLua.c_str(), R_OK ) == 0 )
         {
-            const char* err = lua_tostring( L, -1 );
-            MOD_LOGE("[ModLoaderLua] CustomFiles.lua error: %s", err ? err : "unknown");
-            lua_pop( L, 1 );
-        }
-        else
-        {
-            MOD_LOGI("[ModLoaderLua] CustomFiles.lua executed successfully");
+            MOD_LOGI("[ModLoaderLua] Executing CustomFiles.lua mod %d '%s': '%s'", slot + 1, ctx.name.c_str(), cfLua.c_str());
+            m_currentSlot = slot;
+            int res = luaL_dofile( L, cfLua.c_str() );
+            m_currentSlot = -1;
+            if( res != LUA_OK )
+            {
+                const char* err = lua_tostring( L, -1 );
+                MOD_LOGE("[ModLoaderLua] CustomFiles.lua error mod '%s': %s", ctx.name.c_str(), err ? err : "unknown");
+                lua_pop( L, 1 );
+            }
         }
     }
 
     return true;
 }
 
-void ModLoaderLua::Initialize( const char* modsDir, const char* activeMod, const char* gameDir )
+void ModLoaderLua::SetupContext( int slot, const char* dir, const char* name )
 {
-    Reset();
-
-    if( modsDir != NULL ) m_modsDir = modsDir;
-    if( activeMod != NULL ) m_activeModName = activeMod;
-    if( gameDir != NULL ) m_gameDirPath = gameDir;
-
-    // Check if modsDir already points to the effective mod folder
+    ModLuaContext& ctx = m_contexts[slot];
+    ctx = ModLuaContext();
+    if( name == NULL || name[0] == '\0' || strcasecmp( name, "None" ) == 0 ) return;
+    ctx.name = name;
+    std::string modsDir = dir ? dir : "";
     char testPath[1024];
-    snprintf( testPath, sizeof(testPath), "%s/CustomFiles", m_modsDir.c_str() );
+    snprintf( testPath, sizeof(testPath), "%s/CustomFiles", modsDir.c_str() );
     char testMeta[1024];
-    snprintf( testMeta, sizeof(testMeta), "%s/Meta.ini", m_modsDir.c_str() );
+    snprintf( testMeta, sizeof(testMeta), "%s/Meta.ini", modsDir.c_str() );
     char testLua[1024];
-    snprintf( testLua, sizeof(testLua), "%s/CustomFiles.lua", m_modsDir.c_str() );
-
+    snprintf( testLua, sizeof(testLua), "%s/CustomFiles.lua", modsDir.c_str() );
     if( access( testPath, F_OK ) == 0 || access( testMeta, F_OK ) == 0 || access( testLua, F_OK ) == 0 )
     {
-        m_activeModPath = m_modsDir;
+        ctx.path = modsDir;
     }
-    else if( !m_activeModName.empty() && strcasecmp( m_activeModName.c_str(), "None" ) != 0 )
+    else if( modsDir.size() >= ctx.name.size() &&
+             strcasecmp( modsDir.substr( modsDir.size() - ctx.name.size() ).c_str(), ctx.name.c_str() ) == 0 )
     {
-        if( m_modsDir.size() >= m_activeModName.size() &&
-            strcasecmp( m_modsDir.substr( m_modsDir.size() - m_activeModName.size() ).c_str(), m_activeModName.c_str() ) == 0 )
-        {
-            m_activeModPath = m_modsDir;
-        }
-        else
-        {
-            m_activeModPath = m_modsDir + "/" + m_activeModName;
-        }
+        ctx.path = modsDir;
     }
     else
     {
-        m_activeModPath = m_modsDir;
+        ctx.path = modsDir + "/" + ctx.name;
     }
+    MOD_LOGI("[ModLoaderLua] Initialized mod %d '%s' at '%s'", slot + 1, ctx.name.c_str(), ctx.path.c_str());
+    std::string metaPath = ctx.path + "/Meta.ini";
+    if( access( metaPath.c_str(), R_OK ) != 0 ) metaPath = ctx.path + "/" + ctx.name + "/Meta.ini";
+    if( access( metaPath.c_str(), R_OK ) == 0 ) ParseMetaIni( slot, metaPath );
 
+    bool needsEncryption = false;
+    for( size_t i = 0; i < ctx.requiredHacks.size(); ++i )
+        if( strcasecmp( ctx.requiredHacks[i].c_str(), "EncryptionSupport" ) == 0 ) needsEncryption = true;
+    if( needsEncryption &&
+        access( (ctx.path + "/Data1").c_str(), F_OK ) == 0 &&
+        access( (ctx.path + "/CustomFiles").c_str(), F_OK ) != 0 )
+    {
+        static std::set<std::string> s_warnedEncryptedMods;
+        if( s_warnedEncryptedMods.insert( ctx.path ).second )
+        {
+            MOD_LOGE( "[ModLoaderLua] Encrypted mod '%s' requires EncryptionSupport, which this port does not implement; its files are inside Data1/Data2, so that mod will not load. Use an unencrypted build of the mod if the author provides one.", ctx.name.c_str() );
+#if defined(RAD_ANDROID)
+            if( SDL_ShowSimpleMessageBox != NULL )
+            {
+                SDL_ShowSimpleMessageBox( 0x40, "Encrypted mod not supported",
+                    "This mod is encrypted and cannot be opened by this port, so it will not load.", NULL );
+            }
+#endif
+        }
+    }
+}
+
+void ModLoaderLua::InitializeMods( const char* dir1, const char* name1,
+                                   const char* dir2, const char* name2,
+                                   const char* gameDir )
+{
+    Reset();
+    if( gameDir != NULL ) m_gameDirPath = gameDir;
     m_cacheDir = "/storage/emulated/0/Simpsons Hit and Run/files/.mod_cache";
     EnsureDirectoryExists( m_cacheDir );
-
-    MOD_LOGI("[ModLoaderLua] Initialized for mod '%s' at '%s'", m_activeModName.c_str(), m_activeModPath.c_str());
-
-    // Parse Meta.ini if present before initializing Lua
-    std::string metaPath = m_activeModPath + "/Meta.ini";
-    if( access( metaPath.c_str(), R_OK ) != 0 )
+    SetupContext( 0, dir1, name1 );
+    SetupContext( 1, dir2, name2 );
+    if( m_contexts[0].isMain && m_contexts[1].isMain )
     {
-        metaPath = m_activeModPath + "/" + m_activeModName + "/Meta.ini";
+        MOD_LOGE("[ModLoaderLua] WARNING: both active mods declare Main=1 ('%s' and '%s'); campaigns and saves will conflict. Pair a main mod with a non-main companion instead.",
+                 m_contexts[0].name.c_str(), m_contexts[1].name.c_str());
     }
-    if( access( metaPath.c_str(), R_OK ) == 0 )
-    {
-        ParseMetaIni( metaPath );
-    }
-
     InitLuaState();
     m_initialized = true;
+}
+
+void ModLoaderLua::Initialize( const char* modsDir, const char* activeMod, const char* gameDir )
+{
+    InitializeMods( modsDir, activeMod, NULL, NULL, gameDir );
 }
 
 std::string ModLoaderLua::ResolveGameDataPath( const std::string& path )
@@ -846,39 +971,33 @@ std::string ModLoaderLua::ResolveGameDataPath( const std::string& path )
         if( c == '/' && !clean.empty() && clean.back() == '/' ) continue;
         clean.push_back( c );
     }
-    while( !clean.empty() && ( clean.front() == '/' || clean.front() == '.' ) )
+    while( !clean.empty() && ( clean.front() == '/' || clean.front() == '.' ) ) clean.erase( 0, 1 );
+    if( clean.rfind( "GameData/", 0 ) == 0 ) clean = clean.substr( 9 );
+
+    // Merged virtual FS: overlay (slot 2) wins, then base, then game.
+    // A running handler reads its own mod first, so a base handler is
+    // not silently fed the overlay's same-path file.
+    static const char* kSubDirs[] = { "/CustomFiles/", "/AdditionalFiles/", "/Resources/", "/" };
+    std::string firstCandidate;
+    int order[2] = { 1, 0 };
+    if( m_currentSlot >= 0 ) { order[0] = m_currentSlot; order[1] = 1 - m_currentSlot; }
+    for( int k = 0; k < 2; ++k )
     {
-        clean.erase( 0, 1 );
+        int slot = order[k];
+        const ModLuaContext& ctx = m_contexts[slot];
+        if( ctx.path.empty() ) continue;
+        for( size_t d = 0; d < 4; ++d )
+        {
+            std::string candidate = ctx.path + kSubDirs[d] + clean;
+            if( firstCandidate.empty() ) firstCandidate = candidate;
+            if( access( candidate.c_str(), F_OK ) == 0 ) return candidate;
+        }
     }
-    if( clean.rfind( "GameData/", 0 ) == 0 )
-    {
-        clean = clean.substr( 9 );
-    }
-
-    // Check in active mod CustomFiles
-    std::string p1 = m_activeModPath + "/CustomFiles/" + clean;
-    if( access( p1.c_str(), F_OK ) == 0 ) return p1;
-
-    // Check in active mod AdditionalFiles
-    std::string p2 = m_activeModPath + "/AdditionalFiles/" + clean;
-    if( access( p2.c_str(), F_OK ) == 0 ) return p2;
-
-    // Check in active mod Resources
-    std::string pRes = m_activeModPath + "/Resources/" + clean;
-    if( access( pRes.c_str(), F_OK ) == 0 ) return pRes;
-
-    // Check in active mod root
-    std::string p3 = m_activeModPath + "/" + clean;
-    if( access( p3.c_str(), F_OK ) == 0 ) return p3;
-
-    // Check in game directory
     if( !m_gameDirPath.empty() )
     {
         std::string p4 = m_gameDirPath + "/" + clean;
         if( access( p4.c_str(), F_OK ) == 0 ) return p4;
     }
-
-    // Standard storage game directories
     const char* standardDirs[] = {
         "/storage/emulated/0/Simpsons Hit and Run/game",
         "/storage/emulated/0/Simpsons Hit and Run/files",
@@ -889,9 +1008,7 @@ std::string ModLoaderLua::ResolveGameDataPath( const std::string& path )
         std::string sp = std::string( standardDirs[i] ) + "/" + clean;
         if( access( sp.c_str(), F_OK ) == 0 ) return sp;
     }
-
-    // Default to CustomFiles
-    return p1;
+    return firstCandidate.empty() ? clean : firstCandidate;
 }
 
 bool ModLoaderLua::MatchPattern( const char* pattern, const char* path )
@@ -975,6 +1092,14 @@ namespace
 
 bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& outResolvedPath )
 {
+    // Overlay handlers first, then base (per-layer callers use
+    // HandleFileRequestForSlot to interleave plain files correctly).
+    return HandleFileRequestForSlot( 1, cleanFileName, outResolvedPath ) ||
+           HandleFileRequestForSlot( 0, cleanFileName, outResolvedPath );
+}
+
+bool ModLoaderLua::HandleFileRequestForSlot( int slot, const char* cleanFileName, std::string& outResolvedPath )
+{
     if( !m_initialized || cleanFileName == NULL || cleanFileName[0] == '\0' )
     {
         return false;
@@ -1001,20 +1126,22 @@ bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& ou
     for( size_t i = 0; i < m_rules.size(); i++ )
     {
         const ModPathHandlerRule& rule = m_rules[i];
+        if( rule.ownerSlot != slot ) continue;
+        const ModLuaContext& owner = m_contexts[rule.ownerSlot];
         if( MatchPattern( rule.pattern.c_str(), normReq.c_str() ) )
         {
             MOD_LOGI("[ModLoaderLua] File '%s' matched PathHandler '%s' -> '%s'",
                      normReq.c_str(), rule.pattern.c_str(), rule.scriptPath.c_str());
 
             // Resolve full script path
-            std::string scriptFile = m_activeModPath + "/" + rule.scriptPath;
+            std::string scriptFile = owner.path + "/" + rule.scriptPath;
             if( access( scriptFile.c_str(), R_OK ) != 0 )
             {
-                scriptFile = m_activeModPath + "/CustomFiles/" + rule.scriptPath;
+                scriptFile = owner.path + "/CustomFiles/" + rule.scriptPath;
             }
             if( access( scriptFile.c_str(), R_OK ) != 0 )
             {
-                scriptFile = m_activeModPath + "/" + m_activeModName + "/" + rule.scriptPath;
+                scriptFile = owner.path + "/" + owner.name + "/" + rule.scriptPath;
             }
 
             if( access( scriptFile.c_str(), R_OK ) != 0 )
@@ -1031,7 +1158,9 @@ bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& ou
             s_CurrentVirtualPath = normReq;
             s_CurrentRedirection.clear();
 
+            m_currentSlot = rule.ownerSlot;
             int status = luaL_dofile( L, scriptFile.c_str() );
+            m_currentSlot = -1;
             if( status != LUA_OK )
             {
                 const char* err = lua_tostring( L, -1 );
@@ -1044,6 +1173,14 @@ bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& ou
             if( !s_CurrentRedirection.empty() )
             {
                 std::string redirected = ResolveGameDataPath( s_CurrentRedirection );
+                if( access( redirected.c_str(), R_OK ) != 0 )
+                {
+                    // Never serve a path that does not exist; fall
+                    // through to the next rule / lower layer instead.
+                    MOD_LOGE("[ModLoaderLua] Handler redirect target '%s' -> '%s' does not exist; falling through",
+                             normReq.c_str(), redirected.c_str());
+                    continue;
+                }
                 MOD_LOGI("[ModLoaderLua] Handler redirected '%s' -> '%s'", normReq.c_str(), redirected.c_str());
                 outResolvedPath = redirected;
                 return true;
@@ -1067,7 +1204,7 @@ bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& ou
                 // Per-mod generated cache: the shared .mod_cache root let
                 // one mod's generated file shadow another mod's request
                 // for the same virtual path.
-                std::string modSegment = m_activeModName;
+                std::string modSegment = owner.name;
                 for( size_t i = 0; i < modSegment.size(); i++ )
                 {
                     if( modSegment[i] == '/' || modSegment[i] == '\\' )
@@ -1120,13 +1257,10 @@ bool ModLoaderLua::HandleFileRequest( const char* cleanFileName, std::string& ou
 
 bool ModLoaderLua::IsHackRequired( const std::string& name ) const
 {
-    for( size_t i = 0; i < m_requiredHacks.size(); i++ )
-    {
-        if( strcasecmp( m_requiredHacks[i].c_str(), name.c_str() ) == 0 )
-        {
-            return true;
-        }
-    }
+    for( int slot = 0; slot < 2; ++slot )
+        for( size_t i = 0; i < m_contexts[slot].requiredHacks.size(); i++ )
+            if( strcasecmp( m_contexts[slot].requiredHacks[i].c_str(), name.c_str() ) == 0 )
+                return true;
     return false;
 }
 

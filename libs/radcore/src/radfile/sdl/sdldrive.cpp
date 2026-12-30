@@ -109,6 +109,7 @@
     }
     #define LOGI(...) SdlDriveLog(__VA_ARGS__)
     #define LOGE(...) SdlDriveLog(__VA_ARGS__)
+    extern "C" __attribute__((weak)) void ModCustomTextReset();
 #else
     #define LOGI(...) ((void)0)
     #define LOGE(...) ((void)0)
@@ -133,7 +134,7 @@ static void LogPathStatus(const char* label, const char* path)
 //=============================================================================
 static bool s_ModsEnabled = true;
 static char s_ModsDirectory[512] = "/storage/emulated/0/Simpsons Hit and Run/mods";
-static char s_ActiveMod[256] = "";
+static char s_ActiveMods[2][256] = { "", "" };
 static char s_MainGameDir[512] = "";
 static char s_FallbackGameDir[512] = "";
 static std::vector<std::string> s_DiscoveredModFoldersPrimary;
@@ -145,10 +146,17 @@ struct ModPathRedirection
 {
     std::string pattern;
     std::string target;
+    int ownerSlot;
+};
+struct ModOccludedPath
+{
+    std::string path;
+    int ownerSlot;
 };
 
 static std::vector<ModPathRedirection> s_ModPathRedirections;
-static std::vector<std::string> s_ModOccludedPaths;
+static std::vector<ModOccludedPath> s_ModOccludedPaths;
+static std::vector<std::string> s_ParsedIniPaths;
 static bool s_ModIniParsed = false;
 static int s_ModIniScanAttempts = 0;
 
@@ -188,8 +196,15 @@ static std::string NormalizeModPath( const std::string& p )
     return res;
 }
 
-static void ParseCustomFilesIni( const char* iniPath )
+static void ParseCustomFilesIni( int slot, const char* iniPath )
 {
+    // Dedupe per owner slot: the same ini path reachable for both
+    // slots must register its rules for each owner, not only slot 1.
+    char key[1100];
+    snprintf( key, sizeof(key), "%d|%s", slot, iniPath );
+    for( size_t i = 0; i < s_ParsedIniPaths.size(); ++i )
+        if( s_ParsedIniPaths[i] == key ) return;
+    s_ParsedIniPaths.push_back( key );
     std::ifstream file( iniPath );
     if( !file.is_open() )
     {
@@ -246,8 +261,9 @@ static void ParseCustomFilesIni( const char* iniPath )
                     ModPathRedirection red;
                     red.pattern = NormalizeModPath( key );
                     red.target = NormalizeModPath( val );
+                    red.ownerSlot = slot;
                     s_ModPathRedirections.push_back( red );
-                    LOGI("[Mods] Loaded redirection: '%s' -> '%s'", red.pattern.c_str(), red.target.c_str());
+                    LOGI("[Mods] Loaded redirection mod %d: '%s' -> '%s'", slot + 1, red.pattern.c_str(), red.target.c_str());
                 }
             }
         }
@@ -265,9 +281,11 @@ static void ParseCustomFilesIni( const char* iniPath )
 
                 if( strcasecmp( key.c_str(), "OccludedPath" ) == 0 && !val.empty() )
                 {
-                    std::string occ = NormalizeModPath( val );
+                    ModOccludedPath occ;
+                    occ.path = NormalizeModPath( val );
+                    occ.ownerSlot = slot;
                     s_ModOccludedPaths.push_back( occ );
-                    LOGI("[Mods] Loaded occluded path: '%s'", occ.c_str());
+                    LOGI("[Mods] Loaded occluded path mod %d: '%s'", slot + 1, occ.path.c_str());
                 }
             }
         }
@@ -287,15 +305,15 @@ static void ParseCustomFilesIni( const char* iniPath )
                 {
                     std::string pat = NormalizeModPath( key );
                     std::string script = NormalizeModPath( val );
-                    ModLoaderLua::GetInstance().AddPathHandler( pat, script );
-                    LOGI("[Mods] Loaded PathHandler: '%s' -> '%s'", pat.c_str(), script.c_str());
+                    ModLoaderLua::GetInstance().AddPathHandlerForSlot( slot, pat, script );
+                    LOGI("[Mods] Loaded PathHandler mod %d: '%s' -> '%s'", slot + 1, pat.c_str(), script.c_str());
                 }
             }
         }
     }
 }
 
-static bool CheckPathRedirection( const char* cleanFileName, std::string& outRedirected )
+static bool CheckPathRedirectionForSlot( int slot, const char* cleanFileName, std::string& outRedirected )
 {
     std::string current = cleanFileName;
     bool anyRedirected = false;
@@ -309,6 +327,7 @@ static bool CheckPathRedirection( const char* cleanFileName, std::string& outRed
         for( size_t i = 0; i < s_ModPathRedirections.size(); ++i )
         {
             const auto& r = s_ModPathRedirections[i];
+            if( r.ownerSlot != slot ) continue;
             if( strcasecmp( norm.c_str(), r.pattern.c_str() ) == 0 )
             {
                 nextTarget = r.target;
@@ -388,43 +407,49 @@ static bool CheckPathRedirection( const char* cleanFileName, std::string& outRed
     return false;
 }
 
+static bool CheckPathRedirection( const char* cleanFileName, std::string& outRedirected )
+{
+    return CheckPathRedirectionForSlot( 1, cleanFileName, outRedirected ) ||
+           CheckPathRedirectionForSlot( 0, cleanFileName, outRedirected );
+}
+
 static bool CheckModCandidate( const char* basePath, const char* subPath, const char* cleanFileName, char* outPath, size_t outSize );
 
-static void ScanModFolderForIni( const char* modsDir, const char* folder )
+static bool ScanModFolderForIni( int slot, const char* modsDir, const char* folder )
 {
-    if( modsDir == NULL || modsDir[0] == '\0' ) return;
+    if( modsDir == NULL || modsDir[0] == '\0' ) return false;
     char iniPath[1024];
     if( folder && folder[0] != '\0' )
     {
         if( CheckModCandidate( modsDir, folder, "CustomFiles.ini", iniPath, sizeof(iniPath) ) )
         {
             LOGI("[Mods] Found CustomFiles.ini: '%s'", iniPath);
-            ParseCustomFilesIni( iniPath );
-            return;
+            ParseCustomFilesIni( slot, iniPath );
+            return true;
         }
         char subCustom[512];
         snprintf( subCustom, sizeof(subCustom), "%s/CustomFiles", folder );
         if( CheckModCandidate( modsDir, subCustom, "CustomFiles.ini", iniPath, sizeof(iniPath) ) )
         {
             LOGI("[Mods] Found CustomFiles/CustomFiles.ini: '%s'", iniPath);
-            ParseCustomFilesIni( iniPath );
-            return;
+            ParseCustomFilesIni( slot, iniPath );
+            return true;
         }
         char nested[512];
         snprintf( nested, sizeof(nested), "%s/%s", folder, folder );
         if( CheckModCandidate( modsDir, nested, "CustomFiles.ini", iniPath, sizeof(iniPath) ) )
         {
             LOGI("[Mods] Found nested CustomFiles.ini: '%s'", iniPath);
-            ParseCustomFilesIni( iniPath );
-            return;
+            ParseCustomFilesIni( slot, iniPath );
+            return true;
         }
         char nestedCustom[512];
         snprintf( nestedCustom, sizeof(nestedCustom), "%s/%s/CustomFiles", folder, folder );
         if( CheckModCandidate( modsDir, nestedCustom, "CustomFiles.ini", iniPath, sizeof(iniPath) ) )
         {
             LOGI("[Mods] Found nested CustomFiles/CustomFiles.ini: '%s'", iniPath);
-            ParseCustomFilesIni( iniPath );
-            return;
+            ParseCustomFilesIni( slot, iniPath );
+            return true;
         }
     }
     else
@@ -432,37 +457,41 @@ static void ScanModFolderForIni( const char* modsDir, const char* folder )
         if( CheckModCandidate( modsDir, NULL, "CustomFiles.ini", iniPath, sizeof(iniPath) ) )
         {
             LOGI("[Mods] Found root CustomFiles.ini: '%s'", iniPath);
-            ParseCustomFilesIni( iniPath );
-            return;
+            ParseCustomFilesIni( slot, iniPath );
+            return true;
         }
         if( CheckModCandidate( modsDir, "CustomFiles", "CustomFiles.ini", iniPath, sizeof(iniPath) ) )
         {
             LOGI("[Mods] Found root CustomFiles/CustomFiles.ini: '%s'", iniPath);
-            ParseCustomFilesIni( iniPath );
-            return;
+            ParseCustomFilesIni( slot, iniPath );
+            return true;
         }
     }
+    return false;
 }
 
 static void EnsureModIniLoaded()
 {
-    if( s_ModIniParsed || !s_ModsEnabled )
+    if( s_ModIniParsed || !s_ModsEnabled ) return;
+    bool complete = true;
+    for( int slot = 0; slot < 2; ++slot )
     {
-        return;
-    }
-    s_ModIniParsed = true;
-
-    if( s_ActiveMod[0] != '\0' && strcasecmp( s_ActiveMod, "none" ) != 0 )
-    {
-        const char* effDir = ModManager::GetInstance().GetEffectiveActiveModDir();
+        if( s_ActiveMods[slot][0] == '\0' || strcasecmp( s_ActiveMods[slot], "none" ) == 0 ) continue;
+        const char* effDir = ModManager::GetInstance().GetEffectiveActiveModDir( slot );
         if( effDir && effDir[0] != '\0' )
         {
-            ScanModFolderForIni( effDir, NULL );
+            ScanModFolderForIni( slot, effDir, NULL );
         }
-        ScanModFolderForIni( s_ModsDirectory, s_ActiveMod );
+        else
+        {
+            // Effective dir not resolved yet (lookup raced config):
+            // do not latch "parsed" or this mod's rules never load.
+            // Per-slot dedupe makes the retry safe.
+            complete = false;
+        }
+        ScanModFolderForIni( slot, s_ModsDirectory, s_ActiveMods[slot] );
     }
-    // No active mod (empty or "none") means vanilla: do not scan the
-    // mods root for a CustomFiles.ini either.
+    s_ModIniParsed = complete;
 }
 
 static bool s_SafeFrontend = false;
@@ -480,6 +509,26 @@ static bool IsSafeFrontendAsset( const std::string& cleanName )
         return true;
     }
     return strcasecmp( cleanName.c_str(), "art/frontend/frontend.p3d" ) == 0;
+}
+
+static bool SearchPlainLayer( int slot, const char* cname, char* outPath, size_t outSize );
+static bool IsOccludedForLayer( int layer, const char* rawFileName );
+
+static bool VanillaLooseExists( const char* cname )
+{
+    struct stat st;
+    char candidate[1024];
+    if( s_MainGameDir[0] != '\0' )
+    {
+        snprintf( candidate, sizeof(candidate), "%s/%s", s_MainGameDir, cname );
+        if( stat( candidate, &st ) == 0 && !S_ISDIR( st.st_mode ) ) return true;
+    }
+    if( s_FallbackGameDir[0] != '\0' )
+    {
+        snprintf( candidate, sizeof(candidate), "%s/%s", s_FallbackGameDir, cname );
+        if( stat( candidate, &st ) == 0 && !S_ISDIR( st.st_mode ) ) return true;
+    }
+    return false;
 }
 
 bool radSdlDriveGetRedirectedPath( const char* rawFileName, char* outRedirected, size_t outSize )
@@ -505,6 +554,27 @@ bool radSdlDriveGetRedirectedPath( const char* rawFileName, char* outRedirected,
     std::string redirected;
     if( CheckPathRedirection( rawFileName, redirected ) )
     {
+        // The filesystem entry point rewrites the name before the
+        // drive sees it, so a redirection to a target that exists
+        // nowhere would lose the original file entirely. Keep the
+        // original when it exists in a mod layer and the target
+        // resolves in neither layer nor vanilla loose files. (A
+        // target that only exists inside an RCF still redirects:
+        // the original does not exist as a mod file then either,
+        // in the usual camset-style case.)
+        char probe[1024];
+        std::string cleanOrig = NormalizeModPath( rawFileName );
+        std::string cleanTgt = NormalizeModPath( redirected );
+        bool targetExists = SearchPlainLayer( 1, cleanTgt.c_str(), probe, sizeof(probe) ) ||
+                            SearchPlainLayer( 0, cleanTgt.c_str(), probe, sizeof(probe) ) ||
+                            VanillaLooseExists( cleanTgt.c_str() );
+        if( !targetExists &&
+            ( SearchPlainLayer( 1, cleanOrig.c_str(), probe, sizeof(probe) ) ||
+              SearchPlainLayer( 0, cleanOrig.c_str(), probe, sizeof(probe) ) ) )
+        {
+            LOGI("[Mods] Redirection '%s' -> '%s' target not found; keeping original", rawFileName, redirected.c_str());
+            return false;
+        }
         if( s_SafeFrontend && IsSafeFrontendAsset( NormalizeModPath( redirected ) ) )
         {
             LOGI("[Mods] Safe Frontend: not redirecting '%s' into menu asset '%s'", rawFileName, redirected.c_str());
@@ -519,60 +589,93 @@ bool radSdlDriveGetRedirectedPath( const char* rawFileName, char* outRedirected,
     return false;
 }
 
-bool radSdlDriveIsOccluded( const char* rawFileName )
+// An occlusion blocks vanilla and every layer at or below its owner;
+// a higher layer's own file still wins.
+static bool IsOccludedForLayer( int layer, const char* rawFileName )
 {
-    if( !s_ModsEnabled || rawFileName == NULL || rawFileName[0] == '\0' )
-    {
-        return false;
-    }
-
+    if( !s_ModsEnabled || rawFileName == NULL || rawFileName[0] == '\0' ) return false;
     EnsureModIniLoaded();
-
-    if( s_ModOccludedPaths.empty() )
-    {
-        return false;
-    }
-
     std::string norm = NormalizeModPath( rawFileName );
     for( size_t i = 0; i < s_ModOccludedPaths.size(); ++i )
     {
-        const auto& occ = s_ModOccludedPaths[i];
-        if( strcasecmp( norm.c_str(), occ.c_str() ) == 0 ||
-            fnmatch( occ.c_str(), norm.c_str(), FNM_CASEFOLD ) == 0 )
+        const ModOccludedPath& occ = s_ModOccludedPaths[i];
+        if( occ.ownerSlot < layer ) continue;
+        if( strcasecmp( norm.c_str(), occ.path.c_str() ) == 0 ||
+            fnmatch( occ.path.c_str(), norm.c_str(), FNM_CASEFOLD ) == 0 )
         {
-            LOGI("[Mods] radSdlDriveIsOccluded: BLOCKED '%s' (matched '%s')", rawFileName, occ.c_str());
+            LOGI("[Mods] Occluded for layer %d: '%s' (mod %d matched '%s')",
+                 layer + 1, rawFileName, occ.ownerSlot + 1, occ.path.c_str());
             return true;
         }
     }
-
     return false;
 }
 
-void radSdlDriveSetModsConfig( bool enabled, const char* modsDir, const char* activeMod, bool safeFrontend )
+bool radSdlDriveIsOccluded( const char* rawFileName )
+{
+    if( !s_ModsEnabled || rawFileName == NULL || rawFileName[0] == '\0' ) return false;
+    EnsureModIniLoaded();
+    std::string cleanName = NormalizeModPath( rawFileName );
+    if( s_SafeFrontend && IsSafeFrontendAsset( cleanName ) ) return false;
+    if( !IsOccludedForLayer( -1, cleanName.c_str() ) ) return false;
+    // A higher layer that actually provides the file (plain file, or
+    // a redirection to an existing target) wins over a lower layer's
+    // occlusion; only block when nothing above the occluder serves it.
+    for( int slot = 1; slot >= 0; --slot )
+    {
+        if( IsOccludedForLayer( slot, cleanName.c_str() ) && slot == 1 )
+        {
+            // Overlay itself occludes: nothing above it can win.
+            return true;
+        }
+        if( slot == 1 && IsOccludedForLayer( 0, cleanName.c_str() ) )
+        {
+            char probe[1024];
+            if( SearchPlainLayer( 1, cleanName.c_str(), probe, sizeof(probe) ) )
+                return false;
+            std::string redirected;
+            if( CheckPathRedirectionForSlot( 1, cleanName.c_str(), redirected ) )
+            {
+                std::string cleanTgt = NormalizeModPath( redirected );
+                if( SearchPlainLayer( 1, cleanTgt.c_str(), probe, sizeof(probe) ) ||
+                    SearchPlainLayer( 0, cleanTgt.c_str(), probe, sizeof(probe) ) ||
+                    VanillaLooseExists( cleanTgt.c_str() ) )
+                    return false;
+            }
+            return true;
+        }
+    }
+    return true;
+}
+
+void radSdlDriveSetModsConfig( bool enabled, const char* modsDir, const char* activeMod, bool safeFrontend, const char* activeMod2 )
 {
     const char* safeDir = ( modsDir != NULL ) ? modsDir : s_ModsDirectory;
-    const char* safeMod = ( activeMod != NULL ) ? activeMod : s_ActiveMod;
-
-    if( s_ModsEnabled == enabled &&
-        s_SafeFrontend == safeFrontend &&
+    const char* safeMod = ( activeMod != NULL ) ? activeMod : s_ActiveMods[0];
+    const char* safeMod2 = ( activeMod2 != NULL ) ? activeMod2 : s_ActiveMods[1];
+    if( s_ModsEnabled == enabled && s_SafeFrontend == safeFrontend &&
         strcmp( s_ModsDirectory, safeDir ) == 0 &&
-        strcmp( s_ActiveMod, safeMod ) == 0 &&
-        s_ModIniParsed )
+        strcmp( s_ActiveMods[0], safeMod ) == 0 &&
+        strcmp( s_ActiveMods[1], safeMod2 ) == 0 )
     {
         return;
     }
-
     s_ModsEnabled = enabled;
     s_SafeFrontend = safeFrontend;
-    if( modsDir != NULL && modsDir[ 0 ] != '\0' )
+    if( modsDir != NULL && modsDir[0] != '\0' )
     {
-        strncpy( s_ModsDirectory, modsDir, sizeof( s_ModsDirectory ) - 1 );
-        s_ModsDirectory[ sizeof( s_ModsDirectory ) - 1 ] = '\0';
+        strncpy( s_ModsDirectory, modsDir, sizeof(s_ModsDirectory) - 1 );
+        s_ModsDirectory[sizeof(s_ModsDirectory) - 1] = '\0';
     }
     if( activeMod != NULL )
     {
-        strncpy( s_ActiveMod, activeMod, sizeof( s_ActiveMod ) - 1 );
-        s_ActiveMod[ sizeof( s_ActiveMod ) - 1 ] = '\0';
+        strncpy( s_ActiveMods[0], activeMod, sizeof(s_ActiveMods[0]) - 1 );
+        s_ActiveMods[0][sizeof(s_ActiveMods[0]) - 1] = '\0';
+    }
+    if( activeMod2 != NULL )
+    {
+        strncpy( s_ActiveMods[1], activeMod2, sizeof(s_ActiveMods[1]) - 1 );
+        s_ActiveMods[1][sizeof(s_ActiveMods[1]) - 1] = '\0';
     }
     s_PrimaryModFoldersScanned = false;
     s_FallbackModFoldersScanned = false;
@@ -580,16 +683,27 @@ void radSdlDriveSetModsConfig( bool enabled, const char* modsDir, const char* ac
     s_ModIniScanAttempts = 0;
     s_ModPathRedirections.clear();
     s_ModOccludedPaths.clear();
+    s_ParsedIniPaths.clear();
+    if( ModCustomTextReset != NULL ) ModCustomTextReset();
     ModLoaderLua::GetInstance().Reset();
-    if( s_ModsEnabled && s_ActiveMod[0] != '\0' && strcasecmp( s_ActiveMod, "none" ) != 0 )
+    bool anyMod = false;
+    for( int slot = 0; slot < 2; ++slot )
+        if( s_ActiveMods[slot][0] != '\0' && strcasecmp( s_ActiveMods[slot], "none" ) != 0 ) anyMod = true;
+    if( s_ModsEnabled && anyMod )
     {
-        const char* effDir = ModManager::GetInstance().GetEffectiveActiveModDir();
-        const char* dirToUse = ( effDir && effDir[0] != '\0' ) ? effDir : s_ModsDirectory;
         const char* baseGameDir = ( s_MainGameDir[0] != '\0' ) ? s_MainGameDir : s_FallbackGameDir;
-        ModLoaderLua::GetInstance().Initialize( dirToUse, s_ActiveMod, baseGameDir );
+        ModLoaderLua::GetInstance().InitializeMods(
+            ModManager::GetInstance().GetEffectiveActiveModDir( 0 ), s_ActiveMods[0],
+            ModManager::GetInstance().GetEffectiveActiveModDir( 1 ), s_ActiveMods[1],
+            baseGameDir );
     }
-    LOGI("[Mods] Config updated: enabled=%d, dir='%s', active_mod='%s', safe_frontend=%d",
-         s_ModsEnabled ? 1 : 0, s_ModsDirectory, s_ActiveMod, s_SafeFrontend ? 1 : 0);
+    LOGI("[Mods] Config updated: enabled=%d, dir='%s', active_mod='%s', active_mod_2='%s', safe_frontend=%d",
+         s_ModsEnabled ? 1 : 0, s_ModsDirectory, s_ActiveMods[0], s_ActiveMods[1], s_SafeFrontend ? 1 : 0);
+}
+
+void radSdlDriveSetActiveMods( bool enabled, const char* modsDir, const char* activeMod, const char* activeMod2 )
+{
+    radSdlDriveSetModsConfig( enabled, modsDir, activeMod, s_SafeFrontend, activeMod2 );
 }
 
 static bool ResolveCaseInsensitiveRecursive( const std::string& currentDir, const std::string& remainingPath, std::string& outPath )
@@ -886,12 +1000,20 @@ static bool MergeAndServeAdditionalFile( const char* effDir,
                                          const char* cname,
                                          const char* additionalFilePath,
                                          char* outPath,
-                                         size_t outSize )
+                                         size_t outSize,
+                                         const char* baseOverridePath = NULL )
 {
     char basePath[1024];
     basePath[0] = '\0';
+    if( baseOverridePath != NULL && baseOverridePath[0] != '\0' )
+    {
+        strncpy( basePath, baseOverridePath, sizeof(basePath) - 1 );
+        basePath[sizeof(basePath) - 1] = '\0';
+    }
 
-    if( s_MainGameDir[0] != '\0' )
+    // A lower layer's resolved file is the merge base and wins over
+    // vanilla; only look for vanilla when no layer below provided one.
+    if( basePath[0] == '\0' && s_MainGameDir[0] != '\0' )
     {
         char candidate[1024];
         snprintf( candidate, sizeof(candidate), "%s/%s", s_MainGameDir, cname );
@@ -944,7 +1066,7 @@ static bool MergeAndServeAdditionalFile( const char* effDir,
         if( dot && strcasecmp( dot, ".p3d" ) == 0 )
         {
             char mergedP3dPath[1024];
-            snprintf( mergedP3dPath, sizeof(mergedP3dPath), "%s/_merged/%s", effDir, cname );
+            snprintf( mergedP3dPath, sizeof(mergedP3dPath), "%s/_merged/%s+%s/%s", effDir, s_ActiveMods[0][0] ? s_ActiveMods[0] : "vanilla", s_ActiveMods[1][0] ? s_ActiveMods[1] : "none", cname );
             if( MergeP3dAdditionalFile( cname, basePath, additionalFilePath, mergedP3dPath ) )
             {
                 strncpy( outPath, mergedP3dPath, outSize - 1 );
@@ -968,7 +1090,7 @@ static bool MergeAndServeAdditionalFile( const char* effDir,
     // Both base file and additional file exist, and it's a script/text file.
     // Merge them into <effDir>/_merged/<cname>
     char mergedPath[1024];
-    snprintf( mergedPath, sizeof(mergedPath), "%s/_merged/%s", effDir, cname );
+    snprintf( mergedPath, sizeof(mergedPath), "%s/_merged/%s+%s/%s", effDir, s_ActiveMods[0][0] ? s_ActiveMods[0] : "vanilla", s_ActiveMods[1][0] ? s_ActiveMods[1] : "none", cname );
 
     struct stat baseSt, addSt, mergedSt;
     bool needsMerge = true;
@@ -1027,6 +1149,11 @@ static bool MergeAndServeAdditionalFile( const char* effDir,
         else
         {
             LOGE( "[Mods] Failed to merge '%s' and '%s' to '%s'", basePath, additionalFilePath, mergedPath );
+            if( fBase ) fclose( fBase );
+            if( fAdd ) fclose( fAdd );
+            if( fOut ) fclose( fOut );
+            unlink( mergedPath );
+            return false;
         }
 
         if( fBase ) fclose( fBase );
@@ -1240,196 +1367,209 @@ static bool CheckModCandidateWithAudio( const char* modsDir, const char* subFold
     return false;
 }
 
-static bool SearchModInDirectory( const char* modsDir,
-                                  std::vector<std::string>& discoveredFolders,
-                                  bool& scannedFlag,
-                                  const char* cname,
-                                  char* outPath,
-                                  size_t outSize )
+// Plain-file search inside ONE mod layer. AdditionalFiles merge is
+// optional so a caller can first collect the lower layer's plain
+// file as the merge base for the overlay's AdditionalFiles.
+static bool SearchModSlot( int slot, const char* modsDir, const char* cname,
+                           char* outPath, size_t outSize,
+                           bool allowAdditional = true,
+                           const char* additionalBasePath = NULL )
 {
-    if( modsDir == NULL || modsDir[0] == '\0' )
-    {
-        return false;
-    }
-
+    if( modsDir == NULL || modsDir[0] == '\0' ) return false;
     struct stat st;
-    if( stat( modsDir, &st ) != 0 || !S_ISDIR( st.st_mode ) )
-    {
-        return false;
-    }
+    if( stat( modsDir, &st ) != 0 || !S_ISDIR( st.st_mode ) ) return false;
+    const char* activeMod = s_ActiveMods[slot];
+    if( activeMod[0] == '\0' || strcasecmp( activeMod, "none" ) == 0 ) return false;
 
-    // 1. If an active mod is configured, check inside that mod folder or cached extracted folder
-    if( s_ActiveMod[0] != '\0' && strcmp( s_ActiveMod, "none" ) != 0 )
+    const char* effDir = ModManager::GetInstance().GetEffectiveActiveModDir( slot );
+    if( effDir != NULL && effDir[0] != '\0' )
     {
-        const char* effDir = ModManager::GetInstance().GetEffectiveActiveModDir();
-        if( effDir != NULL && effDir[0] != '\0' )
+        if( CheckModCandidateWithAudio( effDir, "CustomFiles", cname, outPath, outSize ) ) return true;
+        if( CheckModCandidateWithAudio( effDir, "CustomSounds", cname, outPath, outSize ) ) return true;
+        if( allowAdditional )
         {
-            if( CheckModCandidateWithAudio( effDir, "CustomFiles", cname, outPath, outSize ) )
-            {
-                return true;
-            }
-            if( CheckModCandidateWithAudio( effDir, "CustomSounds", cname, outPath, outSize ) )
-            {
-                return true;
-            }
             char addCand[1024];
             if( CheckModCandidate( effDir, "AdditionalFiles", cname, addCand, sizeof(addCand) ) )
+                return MergeAndServeAdditionalFile( effDir, cname, addCand, outPath, outSize, additionalBasePath );
+        }
+        if( CheckModCandidateWithAudio( effDir, NULL, cname, outPath, outSize ) ) return true;
+    }
+    char sub[512];
+    snprintf( sub, sizeof(sub), "%s/CustomFiles", activeMod );
+    if( CheckModCandidateWithAudio( modsDir, sub, cname, outPath, outSize ) ) return true;
+    snprintf( sub, sizeof(sub), "%s/CustomSounds", activeMod );
+    if( CheckModCandidateWithAudio( modsDir, sub, cname, outPath, outSize ) ) return true;
+    if( allowAdditional )
+    {
+        snprintf( sub, sizeof(sub), "%s/AdditionalFiles", activeMod );
+        char addCand[1024];
+        if( CheckModCandidate( modsDir, sub, cname, addCand, sizeof(addCand) ) )
+        {
+            char modDir[1024];
+            snprintf( modDir, sizeof(modDir), "%s/%s", modsDir, activeMod );
+            return MergeAndServeAdditionalFile( modDir, cname, addCand, outPath, outSize, additionalBasePath );
+        }
+    }
+    if( CheckModCandidateWithAudio( modsDir, activeMod, cname, outPath, outSize ) ) return true;
+    return false;
+}
+
+// Does this layer have an AdditionalFiles entry for cname? Used to
+// decide whether the resolved-below file is needed as merge base.
+static bool HasAdditionalCandidate( int slot, const char* cname )
+{
+    char probe[1024];
+    const char* effDir = ModManager::GetInstance().GetEffectiveActiveModDir( slot );
+    if( effDir != NULL && effDir[0] != '\0' &&
+        CheckModCandidate( effDir, "AdditionalFiles", cname, probe, sizeof(probe) ) )
+        return true;
+    if( s_ActiveMods[slot][0] == '\0' || strcasecmp( s_ActiveMods[slot], "none" ) == 0 )
+        return false;
+    char sub[512];
+    snprintf( sub, sizeof(sub), "%s/AdditionalFiles", s_ActiveMods[slot] );
+    if( CheckModCandidate( s_ModsDirectory, sub, cname, probe, sizeof(probe) ) )
+        return true;
+    const char* legacyDir = "/storage/emulated/0/simpsons_mods";
+    if( strcmp( s_ModsDirectory, legacyDir ) != 0 &&
+        CheckModCandidate( legacyDir, sub, cname, probe, sizeof(probe) ) )
+        return true;
+    return false;
+}
+
+// Plain-file resolution for exactly ONE layer. The only cross-layer
+// peek is the merge base for AdditionalFiles: overlay Additional
+// merges onto the base layer's resolved plain file (which itself may
+// be base Additional merged onto vanilla), so both layers' additions
+// stack in load order. Descending into the lower layer's plain files
+// here would serve them before that layer's redirections/handlers.
+static bool SearchPlainLayer( int slot, const char* cname, char* outPath, size_t outSize )
+{
+    if( slot < 0 || slot > 1 ) return false;
+    if( s_ActiveMods[slot][0] == '\0' || strcasecmp( s_ActiveMods[slot], "none" ) == 0 )
+        return false;
+    if( IsOccludedForLayer( slot, cname ) ) return false;
+
+    char lowerBase[1024];
+    lowerBase[0] = '\0';
+    const char* basePtr = NULL;
+    if( slot == 1 && HasAdditionalCandidate( 1, cname ) &&
+        SearchPlainLayer( 0, cname, lowerBase, sizeof(lowerBase) ) )
+    {
+        basePtr = lowerBase;
+    }
+
+    if( SearchModSlot( slot, s_ModsDirectory, cname, outPath, outSize, true, basePtr ) )
+        return true;
+    const char* legacyDir = "/storage/emulated/0/simpsons_mods";
+    if( strcmp( s_ModsDirectory, legacyDir ) != 0 &&
+        SearchModSlot( slot, legacyDir, cname, outPath, outSize, true, basePtr ) )
+        return true;
+    return false;
+}
+
+// Per-layer resolution, overlay first: within a layer, redirection,
+// then Lua PathHandler (original then redirected name), then plain
+// file, before descending. This is what lets a companion
+// soundtrack's plain music file beat the main mod's music
+// PathHandler. A redirection target that the redirecting layer does
+// not provide is searched in the lower layers as its own request
+// (their redirections/handlers apply), before falling back to the
+// original name in the lower layers.
+static bool FindModFileInSlots( const std::string& cleanName, int maxSlot, int minSlot,
+                                std::vector<std::string>& visited,
+                                char* outPath, size_t outSize )
+{
+    if( visited.size() >= 8 ) return false;
+    for( size_t i = 0; i < visited.size(); ++i )
+        if( strcasecmp( visited[i].c_str(), cleanName.c_str() ) == 0 )
+            return false;
+    visited.push_back( cleanName );
+
+    for( int slot = maxSlot; slot >= minSlot; --slot )
+    {
+        if( s_ActiveMods[slot][0] == '\0' || strcasecmp( s_ActiveMods[slot], "none" ) == 0 ) continue;
+        if( IsOccludedForLayer( slot, cleanName.c_str() ) ) continue;
+
+        std::string redirected;
+        std::string targetName = cleanName;
+        bool wasRedirected = CheckPathRedirectionForSlot( slot, cleanName.c_str(), redirected );
+        if( wasRedirected )
+        {
+            targetName = NormalizeModPath( redirected );
+            LOGI("[Mods] Path redirection mod %d: '%s' -> '%s'", slot + 1, cleanName.c_str(), targetName.c_str());
+            if( s_SafeFrontend && IsSafeFrontendAsset( targetName ) ) return false;
+            if( IsOccludedForLayer( slot, targetName.c_str() ) ) continue;
+        }
+
+        std::string luaResolved;
+        if( ModLoaderLua::GetInstance().HandleFileRequestForSlot( slot, cleanName.c_str(), luaResolved ) ||
+            ( targetName != cleanName &&
+              ModLoaderLua::GetInstance().HandleFileRequestForSlot( slot, targetName.c_str(), luaResolved ) ) )
+        {
+            strncpy( outPath, luaResolved.c_str(), outSize - 1 );
+            outPath[ outSize - 1 ] = '\0';
+            LOGI("[Mods] Handled by Lua PathHandler mod %d: '%s' -> '%s'", slot + 1, cleanName.c_str(), outPath);
+            return true;
+        }
+
+        if( SearchPlainLayer( slot, targetName.c_str(), outPath, outSize ) )
+        {
+            LOGI("[Mods] Intercepted file mod %d: '%s' -> '%s'", slot + 1, cleanName.c_str(), outPath);
+            return true;
+        }
+
+        if( wasRedirected && slot > minSlot )
+        {
+            // Target searched below as its own request before the
+            // original name falls through to the lower layer.
+            std::vector<std::string> subVisited = visited;
+            if( FindModFileInSlots( targetName, slot - 1, minSlot, subVisited, outPath, outSize ) )
             {
-                return MergeAndServeAdditionalFile( effDir, cname, addCand, outPath, outSize );
-            }
-            if( CheckModCandidateWithAudio( effDir, NULL, cname, outPath, outSize ) )
-            {
+                LOGI("[Mods] Redirected target served by lower layer: '%s' -> '%s'", cleanName.c_str(), outPath);
                 return true;
             }
         }
-
-        // 1a. Check <mods_dir>/<active_mod>/CustomFiles/<file> (LMLM format)
-        char sub[512];
-        snprintf( sub, sizeof(sub), "%s/CustomFiles", s_ActiveMod );
-        if( CheckModCandidateWithAudio( modsDir, sub, cname, outPath, outSize ) )
+        if( wasRedirected && SearchPlainLayer( slot, cleanName.c_str(), outPath, outSize ) )
         {
             return true;
         }
-
-        // 1b. Check <mods_dir>/<active_mod>/CustomSounds/<file>
-        char sndSub[512];
-        snprintf( sndSub, sizeof(sndSub), "%s/CustomSounds", s_ActiveMod );
-        if( CheckModCandidateWithAudio( modsDir, sndSub, cname, outPath, outSize ) )
-        {
-            return true;
-        }
-
-        // 1c. Check <mods_dir>/<active_mod>/AdditionalFiles/<file>
-        char addSub[512];
-        snprintf( addSub, sizeof(addSub), "%s/AdditionalFiles", s_ActiveMod );
-        char addCand[1024];
-        if( CheckModCandidate( modsDir, addSub, cname, addCand, sizeof(addCand) ) )
-        {
-            char modDir[1024];
-            snprintf( modDir, sizeof(modDir), "%s/%s", modsDir, s_ActiveMod );
-            return MergeAndServeAdditionalFile( modDir, cname, addCand, outPath, outSize );
-        }
-
-        // 1d. Check <mods_dir>/<active_mod>/<file>
-        if( CheckModCandidateWithAudio( modsDir, s_ActiveMod, cname, outPath, outSize ) )
-        {
-            return true;
-        }
-
-        // Single active mod rule: when an active mod is configured,
-        // do not bleed into other mod directories. Return false to allow fallback to vanilla assets.
-        return false;
     }
-
-    // No active mod configured (empty or "none"): vanilla. Do not
-    // auto-discover mod subfolders or loose files in the mods root.
-    // Auto-discovery made "Vanilla" in the options menu a lie: the
-    // first folder found in mods/ kept intercepting files, but
-    // without the mod's CustomFiles.ini path handlers or Lua being
-    // initialised (both require a selected active mod), which
-    // half-loaded mods such as Cops in Springfield and crashed on
-    // entering gameplay. A mod now loads only when selected.
     return false;
 }
 
 static bool FindModFile( const char* rawFileName, char* outPath, size_t outSize )
 {
-    if( !s_ModsEnabled || rawFileName == NULL || rawFileName[0] == '\0' )
-    {
-        return false;
-    }
-
+    if( !s_ModsEnabled || rawFileName == NULL || rawFileName[0] == '\0' ) return false;
     EnsureModIniLoaded();
-
-    // Normalize slashes and remove leading drive or slashes
     std::string cleanName = NormalizeModPath( rawFileName );
-
-    if( cleanName.empty() )
-    {
-        return false;
-    }
-
+    if( cleanName.empty() ) return false;
     if( s_SafeFrontend && IsSafeFrontendAsset( cleanName ) )
     {
         LOGI("[Mods] Safe Frontend: bypassing mod menu asset '%s'", cleanName.c_str());
         return false;
     }
-
-    if( radSdlDriveIsOccluded( cleanName.c_str() ) )
-    {
-        return false;
-    }
-
-    std::string redirected;
-    std::string targetName = cleanName;
-    if( CheckPathRedirection( cleanName.c_str(), redirected ) )
-    {
-        targetName = redirected;
-        LOGI("[Mods] Path redirection in FindModFile: '%s' -> '%s'", cleanName.c_str(), targetName.c_str());
-        if( s_SafeFrontend && IsSafeFrontendAsset( NormalizeModPath( targetName ) ) )
-        {
-            LOGI("[Mods] Safe Frontend: bypassing redirected menu asset '%s'", targetName.c_str());
-            return false;
-        }
-    }
-
-    std::string luaResolved;
-    if( ModLoaderLua::GetInstance().HandleFileRequest( cleanName.c_str(), luaResolved ) )
-    {
-        strncpy( outPath, luaResolved.c_str(), outSize - 1 );
-        outPath[ outSize - 1 ] = '\0';
-        LOGI("[Mods] Handled by Lua PathHandler: '%s' -> '%s'", cleanName.c_str(), outPath);
-        return true;
-    }
-    if( targetName != cleanName && ModLoaderLua::GetInstance().HandleFileRequest( targetName.c_str(), luaResolved ) )
-    {
-        strncpy( outPath, luaResolved.c_str(), outSize - 1 );
-        outPath[ outSize - 1 ] = '\0';
-        LOGI("[Mods] Handled by Lua PathHandler (redirected): '%s' -> '%s'", targetName.c_str(), outPath);
-        return true;
-    }
-
-    const char* cname = targetName.c_str();
-
-    // 1. Check primary configured mods directory (default: /storage/emulated/0/Simpsons Hit and Run/mods)
-    if( SearchModInDirectory( s_ModsDirectory, s_DiscoveredModFoldersPrimary, s_PrimaryModFoldersScanned, cname, outPath, outSize ) )
-    {
-        return true;
-    }
-
-    // 2. Check legacy fallback directory (/storage/emulated/0/simpsons_mods) if distinct
-    const char* legacyDir = "/storage/emulated/0/simpsons_mods";
-    if( strcmp( s_ModsDirectory, legacyDir ) != 0 )
-    {
-        if( SearchModInDirectory( legacyDir, s_DiscoveredModFoldersFallback, s_FallbackModFoldersScanned, cname, outPath, outSize ) )
-        {
-            return true;
-        }
-    }
-
-    // 3. If redirected, also attempt searching the unredirected original cleanName as fallback
-    if( targetName != cleanName )
-    {
-        const char* origName = cleanName.c_str();
-        if( SearchModInDirectory( s_ModsDirectory, s_DiscoveredModFoldersPrimary, s_PrimaryModFoldersScanned, origName, outPath, outSize ) )
-        {
-            return true;
-        }
-        if( strcmp( s_ModsDirectory, legacyDir ) != 0 )
-        {
-            if( SearchModInDirectory( legacyDir, s_DiscoveredModFoldersFallback, s_FallbackModFoldersScanned, origName, outPath, outSize ) )
-            {
-                return true;
-            }
-        }
-    }
-
-    return false;
+    std::vector<std::string> visited;
+    return FindModFileInSlots( cleanName, 1, 0, visited, outPath, outSize );
 }
 
 bool radSdlDriveFindModFile( const char* rawFileName, char* outPath, size_t outSize )
 {
     return FindModFile( rawFileName, outPath, outSize );
+}
+
+// Full resolution inside one specific layer (its occlusion,
+// redirections, PathHandlers and plain files, without descending):
+// used by CustomText to load both mods' files instead of only the
+// overlay's, with the same semantics a single active mod had.
+bool radSdlDriveFindModFileForSlot( int slot, const char* rawFileName, char* outPath, size_t outSize )
+{
+    if( !s_ModsEnabled || rawFileName == NULL || slot < 0 || slot > 1 ) return false;
+    EnsureModIniLoaded();
+    std::string cleanName = NormalizeModPath( rawFileName );
+    if( cleanName.empty() ) return false;
+    if( s_SafeFrontend && IsSafeFrontendAsset( cleanName ) ) return false;
+    std::vector<std::string> visited;
+    return FindModFileInSlots( cleanName, slot, slot, visited, outPath, outSize );
 }
 
 static bool CheckFallbackGamePath( const char* rawFileName, char* outPath, size_t outSize )
@@ -1490,7 +1630,8 @@ static bool DirectoryHasGameFiles( const char* dirPath )
     return hasFiles;
 }
 #else
-void radSdlDriveSetModsConfig( bool, const char*, const char*, bool ) {}
+void radSdlDriveSetModsConfig( bool, const char*, const char*, bool, const char* ) {}
+void radSdlDriveSetActiveMods( bool, const char*, const char*, const char* ) {}
 #endif
 
 
@@ -1943,7 +2084,10 @@ radDrive::CompletionStatus radSdlDrive::OpenFile
 
 #if defined(RAD_ANDROID)
     char modFileSpec[ 1024 ];
-    if( FindModFile( fileName, modFileSpec, sizeof(modFileSpec) ) )
+    // Mods intercept reads only: a write (save/config) must never be
+    // redirected into a mod folder or shadowed by a mod file.
+    if( flags == OpenExisting && !writeAccess &&
+        FindModFile( fileName, modFileSpec, sizeof(modFileSpec) ) )
     {
         LOGI("[Mods] Intercepted file: '%s' -> '%s'", fileName, modFileSpec);
         strncpy( fullName, modFileSpec, radFileFilenameMax );

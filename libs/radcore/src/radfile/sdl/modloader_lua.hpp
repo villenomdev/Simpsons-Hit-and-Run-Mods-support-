@@ -9,6 +9,7 @@ struct ModPathHandlerRule
 {
     std::string pattern;
     std::string scriptPath;
+    int ownerSlot; // 0 base, 1 overlay
 };
 
 struct ModSetting
@@ -19,26 +20,53 @@ struct ModSetting
     std::string currentValue;
 };
 
+// One context per active mod. Both share a single lua_State (handler
+// globals must survive across mods), but identity, settings, hacks,
+// title/version and PathHandler rules are per owner.
+struct ModLuaContext
+{
+    std::string name;
+    std::string path;
+    std::string title;
+    std::string version;
+    std::string internalName;
+    bool isMain;
+    std::map<std::string, ModSetting> settings;
+    std::vector<std::string> requiredHacks;
+    ModLuaContext() : isMain( false ) {}
+};
+
 class ModLoaderLua
 {
 public:
     static ModLoaderLua& GetInstance();
 
     void Initialize( const char* modsDir, const char* activeMod, const char* gameDir );
+    void InitializeMods( const char* dir1, const char* name1,
+                         const char* dir2, const char* name2,
+                         const char* gameDir );
     void Reset();
 
     void AddPathHandler( const std::string& pattern, const std::string& scriptPath );
+    void AddPathHandlerForSlot( int slot, const std::string& pattern, const std::string& scriptPath );
     void ClearPathHandlers();
 
     bool HandleFileRequest( const char* cleanFileName, std::string& outResolvedPath );
+    bool HandleFileRequestForSlot( int slot, const char* cleanFileName, std::string& outResolvedPath );
 
     std::string ResolveGameDataPath( const std::string& path );
 
-    const std::string& GetActiveModPath() const { return m_activeModPath; }
+    // Identity answers for the mod whose script is currently running,
+    // falling back to the main/base mod outside script execution.
+    const std::string& GetActiveModPath() const;
     const std::string& GetGameDirPath() const { return m_gameDirPath; }
-    const std::string& GetActiveModName() const { return m_activeModName; }
-    const std::string& GetModTitle() const { return m_modTitle; }
-    const std::string& GetModVersion() const { return m_modVersion; }
+    const std::string& GetActiveModName() const;
+    const std::string& GetModTitle() const;
+    const std::string& GetModVersion() const;
+    const std::string& GetMainModName() const;
+    bool IsModEnabled( const char* name ) const;
+    int GetEnabledModCount() const;
+    const std::string& GetEnabledModName( int index ) const;
 
     bool GetSetting( const std::string& name, ModSetting& outSetting ) const;
     bool IsHackRequired( const std::string& name ) const;
@@ -51,21 +79,17 @@ private:
     bool InitLuaState();
     void CloseLuaState();
     bool MatchPattern( const char* pattern, const char* path );
-    void ParseMetaIni( const std::string& metaPath );
+    void ParseMetaIni( int slot, const std::string& metaPath );
+    void SetupContext( int slot, const char* dir, const char* name );
+    const ModLuaContext* CurrentContext() const;
+    const ModLuaContext* MainContext() const;
 
     void* m_pLuaState;
     bool m_initialized;
-    std::string m_modsDir;
-    std::string m_activeModName;
-    std::string m_activeModPath;
     std::string m_gameDirPath;
     std::string m_cacheDir;
-
-    std::string m_modTitle;
-    std::string m_modVersion;
-    std::map<std::string, ModSetting> m_settings;
-    std::vector<std::string> m_requiredHacks;
-
+    ModLuaContext m_contexts[2];
+    int m_currentSlot; // -1 outside script execution
     std::vector<ModPathHandlerRule> m_rules;
 };
 

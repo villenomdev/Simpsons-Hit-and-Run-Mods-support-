@@ -3,7 +3,7 @@
 #include "modloader_lua.hpp"
 #include <radfile.hpp>
 
-extern void radSdlDriveSetModsConfig( bool enabled, const char* modsDir, const char* activeMod, bool safeFrontend );
+extern void radSdlDriveSetActiveMods( bool enabled, const char* modsDir, const char* activeMod, const char* activeMod2 );
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,14 +31,15 @@ ModManager& ModManager::GetInstance()
 }
 
 ModManager::ModManager()
-:   m_activeModIndex( 0 ),
-    m_scanned( false ),
+:   m_scanned( false ),
     m_bootInitialized( false ),
+    m_modsEnabled( true ),
     m_persistenceCallback( NULL ),
     m_logCallback( NULL )
 {
-    m_activeModName[ 0 ] = '\0';
-    m_effectiveModDir[ 0 ] = '\0';
+    m_activeModIndex[0] = m_activeModIndex[1] = 0;
+    m_activeModName[0][0] = m_activeModName[1][0] = '\0';
+    m_effectiveModDir[0][0] = m_effectiveModDir[1][0] = '\0';
     m_lastError[ 0 ] = '\0';
     strncpy( m_baseModsDir, "/storage/emulated/0/Simpsons Hit and Run/mods", sizeof(m_baseModsDir) - 1 );
     m_baseModsDir[ sizeof(m_baseModsDir) - 1 ] = '\0';
@@ -124,7 +125,7 @@ void ModManager::ScanAvailableMods()
     noneEntry.version = "";
     noneEntry.fullPath = "";
     noneEntry.isArchive = false;
-    noneEntry.isActive = ( m_activeModName[0] == '\0' || strcasecmp( m_activeModName, "None" ) == 0 );
+    noneEntry.isActive = ( m_activeModName[0][0] == '\0' && m_activeModName[1][0] == '\0' );
     m_mods.push_back( noneEntry );
 
     DIR* dir = opendir( m_baseModsDir );
@@ -191,259 +192,313 @@ void ModManager::ScanAvailableMods()
         }
     }
 
-    // Determine active index
-    m_activeModIndex = 0;
-    if( m_activeModName[0] != '\0' && strcasecmp( m_activeModName, "None" ) != 0 )
+    for( int slot = 0; slot < 2; ++slot )
     {
-        for( size_t i = 1; i < m_mods.size(); ++i )
+        m_activeModIndex[slot] = 0;
+        if( !IsVanillaName( m_activeModName[slot] ) )
         {
-            if( strcasecmp( m_mods[i].name.c_str(), m_activeModName ) == 0 ||
-                strcasecmp( m_mods[i].displayName.c_str(), m_activeModName ) == 0 )
+            int idx = FindModIndex( m_activeModName[slot] );
+            if( idx > 0 && idx != m_activeModIndex[0] )
             {
-                m_activeModIndex = (int)i;
-                m_mods[i].isActive = true;
+                m_activeModIndex[slot] = idx;
+                m_mods[idx].isActive = true;
                 m_mods[0].isActive = false;
-                break;
             }
         }
     }
 
     m_scanned = true;
-    LOGI( "[ModManager] Discovered %u mods in '%s' (Active: '%s')",
-          (unsigned int)m_mods.size() - 1, m_baseModsDir, m_activeModName[0] ? m_activeModName : "None" );
+    LOGI( "[ModManager] Discovered %u mods in '%s' (Active 1: '%s', Active 2 overlay: '%s')",
+          (unsigned int)m_mods.size() - 1, m_baseModsDir,
+          m_activeModName[0][0] ? m_activeModName[0] : "None",
+          m_activeModName[1][0] ? m_activeModName[1] : "None" );
 }
 
-bool ModManager::SetActiveMod( const char* modName, ModProgressCallback pfnProgress, void* userData )
+
+bool ModManager::IsVanillaName( const char* modName )
 {
-    m_lastError[ 0 ] = '\0';
+    return modName == NULL || modName[0] == '\0' || strcasecmp( modName, "None" ) == 0;
+}
 
-    if( !m_scanned )
-    {
-        ScanAvailableMods();
-    }
-
-    if( modName == NULL || modName[0] == '\0' || strcasecmp( modName, "None" ) == 0 )
-    {
-        if( m_activeModIndex == 0 && m_activeModName[0] == '\0' && pfnProgress == NULL )
-        {
-            return true;
-        }
-
-        // Deactivate all mods (Vanilla mode)
-        m_activeModIndex = 0;
-        m_activeModName[0] = '\0';
-        m_effectiveModDir[0] = '\0';
-
-        for( size_t i = 0; i < m_mods.size(); ++i )
-        {
-            m_mods[i].isActive = ( i == 0 );
-        }
-
-        if( m_persistenceCallback != NULL )
-        {
-            // Persist "none", not "": empty used to mean auto-discovery,
-            // so choosing Vanilla was forgotten on the next boot.
-            m_persistenceCallback( "none" );
-        }
-
-        ModLoaderLua::GetInstance().Reset();
-        radSdlDriveSetModsConfig( true, m_baseModsDir, "none", false );
-
-        NotifyLog( "Mods", "Deactivated all mods (Vanilla mode active)" );
-        return true;
-    }
-
-    // Look for matching mod
-    int matchIdx = -1;
+int ModManager::FindModIndex( const char* modName ) const
+{
+    if( IsVanillaName( modName ) ) return 0;
     for( size_t i = 1; i < m_mods.size(); ++i )
     {
         if( strcasecmp( m_mods[i].name.c_str(), modName ) == 0 ||
             strcasecmp( m_mods[i].displayName.c_str(), modName ) == 0 )
         {
-            matchIdx = (int)i;
-            break;
+            return (int)i;
         }
     }
+    return -1;
+}
 
-    if( matchIdx < 0 )
-    {
-        LOGE( "[ModManager] Mod '%s' not found in available mods list!\n", modName );
-        snprintf( m_lastError, sizeof(m_lastError), "Mod '%s' not found in available mods list.", modName );
-        return false;
-    }
-
+bool ModManager::ResolveModDir( int matchIdx, char* outDir, size_t outSize,
+                                ModProgressCallback pfnProgress, void* userData )
+{
     ModEntry& selected = m_mods[matchIdx];
-
-    // If this mod is already active, effectively mounted, and no re-extraction was requested via progress callback
-    if( matchIdx == m_activeModIndex && m_activeModIndex > 0 &&
-        m_effectiveModDir[0] != '\0' && pfnProgress == NULL &&
-        access( m_effectiveModDir, R_OK ) == 0 )
-    {
-        return true;
-    }
-
     if( selected.isArchive )
     {
-        // Archive (.lmlm or .zip): extract to .mod_cache/<name>
+        // Each archive keeps its own .mod_cache/<name> extraction, so
+        // two active archives never share or clobber a cache folder.
         char cacheDir[1024];
         snprintf( cacheDir, sizeof(cacheDir), "/storage/emulated/0/Simpsons Hit and Run/files/.mod_cache/%s", selected.name.c_str() );
-
         if( !ModArchive::IsExtractionUpToDate( selected.fullPath.c_str(), cacheDir ) )
         {
-            LOGI( "[ModManager] Unpacking mod archive '%s' to '%s'...\n", selected.fullPath.c_str(), cacheDir );
             NotifyLog( "Mods", "Unpacking mod archive '%s' to cache...", selected.name.c_str() );
             if( !ModArchive::ExtractArchive( selected.fullPath.c_str(), cacheDir, pfnProgress, userData ) )
             {
-                LOGE( "[ModManager] Failed to extract archive '%s'!\n", selected.fullPath.c_str() );
                 snprintf( m_lastError, sizeof(m_lastError), "Failed to unpack '%s'. Archive may be corrupt or storage is full.", selected.name.c_str() );
-                NotifyLog( "Mods", "ERROR: %s", m_lastError );
-                SetActiveMod( "None" );
                 return false;
             }
         }
         else if( pfnProgress != NULL )
         {
-            // Already up to date, signal 100%
             pfnProgress( 1.0f, "Cached", userData );
         }
-
         std::string effectiveRoot = ModArchive::FindEffectiveModRoot( cacheDir );
         if( effectiveRoot.empty() || access( effectiveRoot.c_str(), R_OK ) != 0 )
         {
-            LOGE( "[ModManager] Effective mod root '%s' is invalid or unreadable!\n", effectiveRoot.c_str() );
             snprintf( m_lastError, sizeof(m_lastError), "Extracted files for '%s' are missing or unreadable.", selected.name.c_str() );
-            NotifyLog( "Mods", "ERROR: %s", m_lastError );
-            SetActiveMod( "None" );
             return false;
         }
-        strncpy( m_effectiveModDir, effectiveRoot.c_str(), sizeof(m_effectiveModDir) - 1 );
-        m_effectiveModDir[ sizeof(m_effectiveModDir) - 1 ] = '\0';
+        strncpy( outDir, effectiveRoot.c_str(), outSize - 1 );
+        outDir[ outSize - 1 ] = '\0';
+        return true;
+    }
+    if( access( selected.fullPath.c_str(), R_OK ) != 0 )
+    {
+        snprintf( m_lastError, sizeof(m_lastError), "Mod folder '%s' cannot be read.", selected.name.c_str() );
+        return false;
+    }
+    strncpy( outDir, selected.fullPath.c_str(), outSize - 1 );
+    outDir[ outSize - 1 ] = '\0';
+    return true;
+}
+
+bool ModManager::SetActiveMods( const char* modName, const char* modName2,
+                                ModProgressCallback pfnProgress, void* userData )
+{
+    m_lastError[ 0 ] = '\0';
+    if( !m_scanned ) ScanAvailableMods();
+
+    int idx[2];
+    idx[0] = FindModIndex( modName );
+    idx[1] = FindModIndex( modName2 );
+    if( idx[0] < 0 || idx[1] < 0 )
+    {
+        const char* missing = ( idx[0] < 0 ) ? modName : modName2;
+        snprintf( m_lastError, sizeof(m_lastError), "Mod '%s' not found in available mods list.", missing ? missing : "" );
+        NotifyLog( "Mods", "ERROR: %s", m_lastError );
+        return false;
+    }
+    // Normalize: overlay alone becomes base; same mod twice keeps one.
+    if( idx[0] == 0 && idx[1] > 0 ) { idx[0] = idx[1]; idx[1] = 0; }
+    if( idx[1] == idx[0] ) idx[1] = 0;
+
+    char dirs[2][1024];
+    dirs[0][0] = dirs[1][0] = '\0';
+    for( int slot = 0; slot < 2; ++slot )
+    {
+        if( idx[slot] > 0 && !ResolveModDir( idx[slot], dirs[slot], sizeof(dirs[slot]), pfnProgress, userData ) )
+        {
+            // Keep the previous pair untouched on failure.
+            NotifyLog( "Mods", "ERROR: %s", m_lastError );
+            return false;
+        }
+    }
+
+    for( size_t i = 0; i < m_mods.size(); ++i )
+    {
+        m_mods[i].isActive = ( (int)i == idx[0] || (int)i == idx[1] ) && i > 0;
+    }
+    m_mods[0].isActive = ( idx[0] == 0 && idx[1] == 0 );
+    for( int slot = 0; slot < 2; ++slot )
+    {
+        m_activeModIndex[slot] = idx[slot];
+        if( idx[slot] > 0 )
+        {
+            strncpy( m_activeModName[slot], m_mods[idx[slot]].name.c_str(), sizeof(m_activeModName[slot]) - 1 );
+            m_activeModName[slot][ sizeof(m_activeModName[slot]) - 1 ] = '\0';
+            strncpy( m_effectiveModDir[slot], dirs[slot], sizeof(m_effectiveModDir[slot]) - 1 );
+            m_effectiveModDir[slot][ sizeof(m_effectiveModDir[slot]) - 1 ] = '\0';
+        }
+        else
+        {
+            m_activeModName[slot][0] = '\0';
+            m_effectiveModDir[slot][0] = '\0';
+        }
+    }
+
+    if( m_persistenceCallback != NULL )
+    {
+        // Persist "none", not "": empty used to mean auto-discovery.
+        // The config callback pushes the drive config itself (with
+        // the configured enable_mods/safe_frontend), and the drive
+        // owns Lua initialization; doing either here as well used to
+        // reset Lua and then strand the ini PathHandlers when the
+        // drive saw an unchanged pair and returned early.
+        m_persistenceCallback( idx[0] > 0 ? m_activeModName[0] : "none",
+                               idx[1] > 0 ? m_activeModName[1] : "none" );
     }
     else
     {
-        if( access( selected.fullPath.c_str(), R_OK ) != 0 )
-        {
-            LOGE( "[ModManager] Mod directory '%s' cannot be read!\n", selected.fullPath.c_str() );
-            snprintf( m_lastError, sizeof(m_lastError), "Mod folder '%s' cannot be read.", selected.name.c_str() );
-            NotifyLog( "Mods", "ERROR: %s", m_lastError );
-            SetActiveMod( "None" );
-            return false;
-        }
-        strncpy( m_effectiveModDir, selected.fullPath.c_str(), sizeof(m_effectiveModDir) - 1 );
-        m_effectiveModDir[ sizeof(m_effectiveModDir) - 1 ] = '\0';
+        radSdlDriveSetActiveMods( m_modsEnabled, m_baseModsDir,
+                                  idx[0] > 0 ? m_activeModName[0] : "none",
+                                  idx[1] > 0 ? m_activeModName[1] : "none" );
     }
-
-    // Single active mod enforcement: reset all others
-    for( size_t i = 0; i < m_mods.size(); ++i )
-    {
-        m_mods[i].isActive = ( (int)i == matchIdx );
-    }
-
-    m_activeModIndex = matchIdx;
-    strncpy( m_activeModName, selected.name.c_str(), sizeof(m_activeModName) - 1 );
-    m_activeModName[ sizeof(m_activeModName) - 1 ] = '\0';
-
-    // Persist to configuration
-    if( m_persistenceCallback != NULL )
-    {
-        m_persistenceCallback( m_activeModName );
-    }
-
-    // Reinitialize Lucas Mod Loader environment
-    ModLoaderLua::GetInstance().Reset();
-    ModLoaderLua::GetInstance().Initialize( m_effectiveModDir, m_activeModName, "/storage/emulated/0/Simpsons Hit and Run/files" );
-
-    // Update SDL file drive redirection
-    radSdlDriveSetModsConfig( true, m_baseModsDir, m_activeModName, false );
-
-    NotifyLog( "Mods", "Active mod set to: '%s' (effective dir: '%s')", m_activeModName, m_effectiveModDir );
+    NotifyLog( "Mods", "Active mods set to: 1='%s' (dir '%s'), 2 overlay='%s' (dir '%s')",
+               idx[0] > 0 ? m_activeModName[0] : "None", m_effectiveModDir[0],
+               idx[1] > 0 ? m_activeModName[1] : "None", m_effectiveModDir[1] );
     return true;
+}
+
+bool ModManager::SetActiveMod( const char* modName, ModProgressCallback pfnProgress, void* userData )
+{
+    // Legacy single-mod callers change the base and keep the overlay,
+    // unless that would duplicate it or clear everything.
+    if( IsVanillaName( modName ) )
+    {
+        return SetActiveMods( "none", "none", pfnProgress, userData );
+    }
+    const char* overlay = HasActiveMod( 1 ) ? m_activeModName[1] : "none";
+    return SetActiveMods( modName, overlay, pfnProgress, userData );
+}
+
+bool ModManager::ToggleMod( int index, ModProgressCallback pfnProgress, void* userData )
+{
+    if( !m_scanned ) ScanAvailableMods();
+    if( index < 0 || index >= (int)m_mods.size() ) return false;
+    if( index == 0 )
+    {
+        return SetActiveMods( "none", "none", pfnProgress, userData );
+    }
+    if( index == m_activeModIndex[0] )
+    {
+        // Removing the base promotes the overlay.
+        return SetActiveMods( HasActiveMod( 1 ) ? m_activeModName[1] : "none", "none",
+                              pfnProgress, userData );
+    }
+    if( index == m_activeModIndex[1] )
+    {
+        return SetActiveMods( m_activeModName[0], "none", pfnProgress, userData );
+    }
+    if( !HasActiveMod( 0 ) )
+    {
+        return SetActiveMods( m_mods[index].name.c_str(), "none", pfnProgress, userData );
+    }
+    // Fill or replace the overlay slot; base stays.
+    return SetActiveMods( m_activeModName[0], m_mods[index].name.c_str(),
+                          pfnProgress, userData );
 }
 
 void ModManager::CycleMod( int direction )
 {
-    if( !m_scanned )
-    {
-        ScanAvailableMods();
-    }
+    if( !m_scanned ) ScanAvailableMods();
     if( m_mods.empty() ) return;
-
-    int newIdx = m_activeModIndex + direction;
-    if( newIdx < 0 )
+    // Options left/right cycles the base mod only, skipping the
+    // overlay so the pair never duplicates; None clears both.
+    int newIdx = m_activeModIndex[0];
+    for( int step = 0; step < (int)m_mods.size(); ++step )
     {
-        newIdx = (int)m_mods.size() - 1;
+        newIdx += direction;
+        if( newIdx < 0 ) newIdx = (int)m_mods.size() - 1;
+        if( newIdx >= (int)m_mods.size() ) newIdx = 0;
+        if( newIdx == 0 || newIdx != m_activeModIndex[1] ) break;
     }
-    else if( newIdx >= (int)m_mods.size() )
-    {
-        newIdx = 0;
-    }
-
     if( newIdx == 0 )
     {
-        SetActiveMod( "None" );
+        SetActiveMods( "none", "none" );
     }
     else
     {
-        SetActiveMod( m_mods[newIdx].name.c_str() );
+        SetActiveMods( m_mods[newIdx].name.c_str(),
+                       HasActiveMod( 1 ) ? m_activeModName[1] : "none" );
     }
 }
 
-void ModManager::InitializeOnBoot( const char* baseModsDir, const char* activeModFromConfig )
+void ModManager::InitializeOnBoot( const char* baseModsDir, const char* activeModFromConfig,
+                                   const char* activeMod2FromConfig )
 {
-    if( m_bootInitialized )
-    {
-        return;
-    }
+    if( m_bootInitialized ) return;
     m_bootInitialized = true;
-
     if( baseModsDir && baseModsDir[0] != '\0' )
     {
         strncpy( m_baseModsDir, baseModsDir, sizeof(m_baseModsDir) - 1 );
         m_baseModsDir[ sizeof(m_baseModsDir) - 1 ] = '\0';
     }
-
-    if( activeModFromConfig && activeModFromConfig[0] != '\0' && strcasecmp( activeModFromConfig, "None" ) != 0 )
+    const char* names[2] = { activeModFromConfig, activeMod2FromConfig };
+    for( int slot = 0; slot < 2; ++slot )
     {
-        strncpy( m_activeModName, activeModFromConfig, sizeof(m_activeModName) - 1 );
-        m_activeModName[ sizeof(m_activeModName) - 1 ] = '\0';
+        if( !IsVanillaName( names[slot] ) )
+        {
+            strncpy( m_activeModName[slot], names[slot], sizeof(m_activeModName[slot]) - 1 );
+            m_activeModName[slot][ sizeof(m_activeModName[slot]) - 1 ] = '\0';
+        }
+        else
+        {
+            m_activeModName[slot][0] = '\0';
+        }
     }
-    else
-    {
-        m_activeModName[0] = '\0';
-    }
-
     ScanAvailableMods();
-
-    if( m_activeModName[0] != '\0' )
+    if( m_activeModName[0][0] != '\0' || m_activeModName[1][0] != '\0' )
     {
-        SetActiveMod( m_activeModName );
+        // A stale config naming a removed mod must not block boot:
+        // drop only the missing slot, keep the other.
+        char keep[2][256];
+        for( int slot = 0; slot < 2; ++slot )
+        {
+            bool ok = m_activeModName[slot][0] != '\0' && FindModIndex( m_activeModName[slot] ) > 0;
+            strncpy( keep[slot], ok ? m_activeModName[slot] : "none", sizeof(keep[slot]) - 1 );
+            keep[slot][ sizeof(keep[slot]) - 1 ] = '\0';
+            if( !ok && m_activeModName[slot][0] != '\0' )
+            {
+                NotifyLog( "Mods", "Configured mod %d '%s' not found; clearing that slot", slot + 1, m_activeModName[slot] );
+            }
+        }
+        if( !SetActiveMods( keep[0], keep[1] ) )
+        {
+            // Boot must not keep a broken pair marked active (empty
+            // effective dirs, Lua pointing at a bare name, retrying
+            // every boot). Fall back to whichever single mod loads,
+            // else Vanilla, and persist that.
+            NotifyLog( "Mods", "ERROR: configured pair failed to load (%s); trying single mods", m_lastError );
+            bool recovered = false;
+            if( strcmp( keep[0], "none" ) != 0 )
+                recovered = SetActiveMods( keep[0], "none" );
+            if( !recovered && strcmp( keep[1], "none" ) != 0 )
+                recovered = SetActiveMods( keep[1], "none" );
+            if( !recovered )
+                SetActiveMods( "none", "none" );
+        }
     }
 }
 
 void ModManager::GetOptionsDisplayString( char* outBuf, size_t outSize ) const
 {
     if( outBuf == NULL || outSize == 0 ) return;
-
-    if( m_activeModIndex <= 0 || m_activeModName[0] == '\0' || strcasecmp( m_activeModName, "None" ) == 0 )
+    if( !HasActiveMod() )
     {
         snprintf( outBuf, outSize, "Mods: [None]" );
+        return;
+    }
+    char combined[128];
+    if( HasActiveMod( 0 ) && HasActiveMod( 1 ) )
+    {
+        snprintf( combined, sizeof(combined), "%s + %s",
+                  m_mods[m_activeModIndex[0]].displayName.c_str(),
+                  m_mods[m_activeModIndex[1]].displayName.c_str() );
     }
     else
     {
-        const char* name = m_mods[m_activeModIndex].displayName.c_str();
-        char shortName[32];
-        if( strlen( name ) > 18 )
-        {
-            strncpy( shortName, name, 15 );
-            shortName[15] = '.';
-            shortName[16] = '.';
-            shortName[17] = '.';
-            shortName[18] = '\0';
-            snprintf( outBuf, outSize, "Mods: [%s]", shortName );
-        }
-        else
-        {
-            snprintf( outBuf, outSize, "Mods: [%s]", name );
-        }
+        int slot = HasActiveMod( 0 ) ? 0 : 1;
+        snprintf( combined, sizeof(combined), "%s",
+                  m_mods[m_activeModIndex[slot]].displayName.c_str() );
     }
+    if( strlen( combined ) > 24 )
+    {
+        combined[21] = '.'; combined[22] = '.'; combined[23] = '.'; combined[24] = '\0';
+    }
+    snprintf( outBuf, outSize, "Mods: [%s]", combined );
 }

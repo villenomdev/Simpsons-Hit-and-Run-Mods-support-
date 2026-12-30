@@ -44,16 +44,19 @@
 //
 void radSdlDriveFactory( radDrive** ppDrive, const char* driveSpec, radMemoryAllocator alloc );
 
-void radSdlDriveSetModsConfig( bool enabled, const char* modsDir, const char* activeMod );
+void radSdlDriveSetModsConfig( bool enabled, const char* modsDir, const char* activeMod, bool safeFrontend = false, const char* activeMod2 = NULL );
+void radSdlDriveSetActiveMods( bool enabled, const char* modsDir, const char* activeMod, const char* activeMod2 );
 
 #if defined(RAD_ANDROID)
 bool radSdlDriveGetRedirectedPath( const char* rawFileName, char* outRedirected, size_t outSize );
 bool radSdlDriveIsOccluded( const char* rawFileName );
 bool radSdlDriveFindModFile( const char* rawFileName, char* outPath, size_t outSize );
+bool radSdlDriveFindModFileForSlot( int slot, const char* rawFileName, char* outPath, size_t outSize );
 #else
 inline bool radSdlDriveGetRedirectedPath( const char*, char*, size_t ) { return false; }
 inline bool radSdlDriveIsOccluded( const char* ) { return false; }
 inline bool radSdlDriveFindModFile( const char*, char*, size_t ) { return false; }
+inline bool radSdlDriveFindModFileForSlot( int, const char*, char*, size_t ) { return false; }
 #endif
 
 /*
