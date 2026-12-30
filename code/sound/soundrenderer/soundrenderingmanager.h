@@ -160,14 +160,30 @@ private:
     void registerDialogueCementFiles( const char* cementFilename );
 
 #ifndef AUDIO_ENABLE_SCRIPTING
+    // Returns NULL when the underlying pool is exhausted (logged by
+    // the manager); registering or clustering a null object would
+    // crash, so callers that can skip a resource must use this form.
     template<class T>
-    T& Create( const char* objName )
+    T* CreatePtr( const char* objName )
     {
         T* obj = T::ObjCreate( GMA_AUDIO_PERSISTENT );
+        if( obj == NULL )
+        {
+            return NULL;
+        }
         if( false == m_pCurrentNameSpace->AddInstance( objName, obj ) )
             rTunePrintf( "AUDIO: WARNING: Inventory Collision!: %s\n", objName );
         rReleaseAssert( GetSoundManager()->GetSoundLoader()->AddResourceToCurrentCluster( objName ) );
-        return *obj;
+        return obj;
+    }
+
+    // Reference form for the generated vanilla scripts, which chain
+    // calls on the result. Vanilla creates ~4,300 resources against
+    // a 32,766 cap, so they cannot reach the NULL path.
+    template<class T>
+    T& Create( const char* objName )
+    {
+        return *CreatePtr<T>( objName );
     }
 
     void SetCurrentNameSpace( IRadNameSpace* pNameSpace ) { m_pCurrentNameSpace = pNameSpace; }
