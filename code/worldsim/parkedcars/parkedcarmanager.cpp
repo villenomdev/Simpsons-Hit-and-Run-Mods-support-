@@ -610,7 +610,19 @@ void ParkedCarManager::AddCarType( const char* name )
     }
 #endif
 
-    rAssert( strlen( name ) < MAX_CAR_NAME_LEN );
+    if ( !name || !name[0] )
+    {
+        return;
+    }
+    // Mods register every non-big traffic model here; vanilla already
+    // exceeds the old cap of 5. Never write past the array in release.
+    {
+        unsigned int cap = CommandLineOptions::Get( CLO_PARKED_CAR_TEST ) ? NUM_TEST_PARKED_CARS : MAX_DIFFERENT_CARS;
+        if ( mNumCarTypes >= cap )
+        {
+            return;
+        }
+    }
 
     HeapMgr()->PushHeap( GMA_LEVEL_OTHER );
 
@@ -626,13 +638,11 @@ void ParkedCarManager::AddCarType( const char* name )
         mParkedCars[ mNumCarTypes ].mLoadedZoneUID = 0;
 
         Vehicle* car = GetVehicleCentral()->InitVehicle( mParkedCars[ mNumCarTypes ].mName, false, NULL, VT_TRAFFIC );  //TODO: Should I change the NULL to a con file?
-        rAssert( car );
-        car->mCreatedByParkedCarManager = true;
-
-        car->AddRef();
-
         if ( car )
         {
+            car->mCreatedByParkedCarManager = true;
+            car->AddRef();
+
             mParkedCars[ mNumCarTypes ].mCar = car;
             ++mNumCarTypes;
         }
@@ -1116,5 +1126,6 @@ void ParkedCarManager::MDKParkedCars()
     }
 
     mNumParkedCars = 0;
+    mNumCarTypes = 0;
 
 }

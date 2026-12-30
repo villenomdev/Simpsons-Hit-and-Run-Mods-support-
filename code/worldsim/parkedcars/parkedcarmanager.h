@@ -40,7 +40,7 @@ class ParkedCarManager : public EventListener, public LoadingManager::ProcessReq
 public:
     enum 
     { 
-        MAX_DIFFERENT_CARS = 5,
+        MAX_DIFFERENT_CARS = 64,
         MAX_CAR_NAME_LEN = 32,
         MAX_LOCATORS_PER_ZONE = 50,
         MAX_ZONES = 3,
