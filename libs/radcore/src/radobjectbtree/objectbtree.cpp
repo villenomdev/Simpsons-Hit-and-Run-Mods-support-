@@ -64,6 +64,12 @@ static const int TraversalStateList[ 3 ][ 4 ] =
 #define NULLREFCOUNTPTR ((IRefCount*)0)
 #define NULLKEYPTR ((radKey32*)0)
 
+#if defined(__GNUC__) || defined(__clang__)
+extern "C" __attribute__((weak)) void GameLog_Recordf( const char* tag, const char* fmt, ... );
+#else
+static void (*GameLog_Recordf)( const char*, const char*, ... ) = 0;
+#endif
+
 static radObjectBTreeNode* gpNodeTable;
 static radObjectBTreeNode*  gpNextFreeNode;
 static unsigned int gUsedNodes;
@@ -76,8 +82,24 @@ struct FreeNode
 
 static inline radObjectBTreeNode* AllocBTreeNode( void )
 {
-    rTuneAssert( NULLNODEPTR != gpNextFreeNode );
-    
+    if( NULLNODEPTR == gpNextFreeNode )
+    {
+        // Mod sound scripts can create far more named resources than
+        // the vanilla pool was sized for. Exhaustion must be a failed
+        // AddObject (callers already handle that), not a null deref
+        // that closes the game during boot.
+        static bool sLoggedExhaustion = false;
+        if( !sLoggedExhaustion )
+        {
+            sLoggedExhaustion = true;
+            if( GameLog_Recordf )
+            {
+                GameLog_Recordf( "Sound", "radObjectBTree node pool exhausted (%u/%u); further named resources will fail to register", gUsedNodes, gMaxNodes );
+            }
+        }
+        return NULLNODEPTR;
+    }
+
     radObjectBTreeNode* pRet = gpNextFreeNode;
     
     gpNextFreeNode = ((FreeNode*)gpNextFreeNode)->pNextFree;
@@ -120,6 +142,13 @@ void radObjectBTree::Initialize( radObjectBTreeNode* pNodePool, unsigned int max
     gMaxNodes = maxNodes;
     gUsedNodes = 0;
     gpNextFreeNode = gpNodeTable;
+    if( gpNodeTable == NULLNODEPTR || maxNodes == 0 )
+    {
+        gpNodeTable = NULLNODEPTR;
+        gpNextFreeNode = NULLNODEPTR;
+        gMaxNodes = 0;
+        return;
+    }
     
     for( unsigned int i = 0; i < maxNodes - 1; i ++ )
     {
@@ -137,6 +166,8 @@ short radObjectBTree::GetNumAllocatedNodes( void )
 void radObjectBTree::Terminate( void )
 {
     gpNodeTable = NULLNODEPTR;
+    gpNextFreeNode = NULLNODEPTR;
+    gUsedNodes = 0;
     gMaxNodes = 0;
 }
 
@@ -226,6 +257,10 @@ bool radObjectBTree::AddObject
         // Create the new node for this object
         //
         radObjectBTreeNode* pNewNode = AllocBTreeNode( );
+        if( pNewNode == NULLNODEPTR )
+        {
+            return false;
+        }
         pNewNode->m_key = key;
         pNewNode->m_xIObject = pIObject;
         pNewNode->mLeftNode = NULLNODEINDEX;
