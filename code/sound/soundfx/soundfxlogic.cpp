@@ -43,19 +43,19 @@ struct CreditInfo
 
 static CreditInfo s_creditDialogTable[] =
 {
-    { 7, ::radMakeKey32( "pubcredits" ) },
-    { 55, ::radMakeKey32( "foxcredits" ) },
-    { 178 + PAL_OFFSET, ::radMakeKey32( "radproducer" ) },
-    { 190 + PAL_OFFSET, ::radMakeKey32( "radlead" ) },
-    { 204 + PAL_OFFSET, ::radMakeKey32( "raddesign" ) },
-    { 221 + PAL_OFFSET, ::radMakeKey32( "radworld" ) },
-    { 230 + PAL_OFFSET, ::radMakeKey32( "radmodel" ) },
-    { 235 + PAL_OFFSET, ::radMakeKey32( "radfx" ) },
-    { 242 + PAL_OFFSET, ::radMakeKey32( "radfmvart" ) },
-    { 251 + PAL_OFFSET, ::radMakeKey32( "radfeart" ) },
-    { 260 + PAL_OFFSET, ::radMakeKey32( "radprog" ) },
-    { 279 + PAL_OFFSET, ::radMakeKey32( "radtest" ) },
-    { 289 + PAL_OFFSET, ::radMakeKey32( "radsound" ) }
+    { 7, ::radMakeCaseInsensitiveKey32( "pubcredits" ) },
+    { 55, ::radMakeCaseInsensitiveKey32( "foxcredits" ) },
+    { 178 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radproducer" ) },
+    { 190 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radlead" ) },
+    { 204 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "raddesign" ) },
+    { 221 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radworld" ) },
+    { 230 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radmodel" ) },
+    { 235 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radfx" ) },
+    { 242 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radfmvart" ) },
+    { 251 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radfeart" ) },
+    { 260 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radprog" ) },
+    { 279 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radtest" ) },
+    { 289 + PAL_OFFSET, ::radMakeCaseInsensitiveKey32( "radsound" ) }
 };
 
 static int s_creditDialogTableSize = sizeof( s_creditDialogTable ) / sizeof( CreditInfo );
