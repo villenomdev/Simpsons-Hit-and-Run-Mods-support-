@@ -528,7 +528,7 @@ int CharacterSheetManager::AddMission(RenderEnums::LevelEnum level, const char* 
                                         //name too big
                                         rAssert(0);
                                     }
-                                strcpy(mCharacterSheet.mLevelList[level].mMission.mList[i].mName,name);
+                                strncpy(mCharacterSheet.mLevelList[level].mMission.mList[i].mName,name,15); mCharacterSheet.mLevelList[level].mMission.mList[i].mName[15]=0;
                                 mCharacterSheet.mLevelList[level].mMission.mList[i].mName[15]='\0';
 //                                mCharacterSheet.mLevelList[level].mMission.mList[i].mCompleted = false;
                                 mCharacterSheet.mLevelList[level].mMission.mList[i].mBonusObjective = false;
@@ -565,7 +565,7 @@ int CharacterSheetManager::AddStreetRace(RenderEnums::LevelEnum level, const cha
                                     //name too big
                                     rAssert(0);
                                 }
-                            strcpy(mCharacterSheet.mLevelList[level].mStreetRace.mList[i].mName,name);
+                            strncpy(mCharacterSheet.mLevelList[level].mStreetRace.mList[i].mName,name,15); mCharacterSheet.mLevelList[level].mStreetRace.mList[i].mName[15]=0;
                             mCharacterSheet.mLevelList[level].mStreetRace.mList[i].mName[15]='\0';
 //                            mCharacterSheet.mLevelList[level].mStreetRace.mList[i].mCompleted = false;
                             mCharacterSheet.mLevelList[level].mStreetRace.mList[i].mBonusObjective = false;
@@ -600,7 +600,7 @@ int CharacterSheetManager::AddBonusMission(RenderEnums::LevelEnum level, const c
                                 //name too big
                                 rAssert(0);
                             }
-                        strcpy(mCharacterSheet.mLevelList[level].mBonusMission.mName,name);
+                        strncpy(mCharacterSheet.mLevelList[level].mBonusMission.mName,name,15); mCharacterSheet.mLevelList[level].mBonusMission.mName[15]=0;
                         mCharacterSheet.mLevelList[level].mBonusMission.mName[15]='\0';
 //                        mCharacterSheet.mLevelList[level].mBonusMission.mCompleted = false;
                         mCharacterSheet.mLevelList[level].mBonusMission.mBonusObjective = false;
@@ -638,7 +638,7 @@ int CharacterSheetManager::AddCard(RenderEnums::LevelEnum level, const char* nam
                                         //name too big
                                         rAssert(0);
                                     }
-                                strcpy(mCharacterSheet.mLevelList[level].mCard.mList[i].mName,name);
+                                strncpy(mCharacterSheet.mLevelList[level].mCard.mList[i].mName,name,15); mCharacterSheet.mLevelList[level].mCard.mList[i].mName[15]=0;
                                 mCharacterSheet.mLevelList[level].mCard.mList[i].mName[15]='\0';
                                 mCharacterSheet.mLevelList[level].mCard.mList[i].mCompleted = false;
                                 return 0;
@@ -1922,7 +1922,7 @@ CharacterSheetManager::IsAllStoryMissionsCompleted()
 
     int CharacterSheetManager::AddGambleRace(RenderEnums::LevelEnum level, const char* name)
     {
-        strcpy(mCharacterSheet.mLevelList[level].mGambleRace.mName,name);
+        strncpy(mCharacterSheet.mLevelList[level].mGambleRace.mName,name,15); mCharacterSheet.mLevelList[level].mGambleRace.mName[15]=0;
 //        mCharacterSheet.mLevelList[level].mGambleRace.mBestTime = -1;
         mCharacterSheet.mLevelList[level].mGambleRace.mBonusObjective =false;
 //        mCharacterSheet.mLevelList[level].mGambleRace.mCompleted = false;
