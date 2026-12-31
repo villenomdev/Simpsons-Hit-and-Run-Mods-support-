@@ -781,7 +781,7 @@ SelectableDialog* DialogList::FindDialogForEvent( EventEnum id,
         }
     }
 
-    if( dialogMatch == NULL && convName != 0
+    if( dialogMatch == NULL && convKey != 0
         && ( id == EVENT_CONVERSATION_INIT_DIALOG
              || id == EVENT_IN_GAMEPLAY_CONVERSATION
              || id == EVENT_TUTORIAL_DIALOG_PLAY ) )
@@ -799,32 +799,32 @@ SelectableDialog* DialogList::FindDialogForEvent( EventEnum id,
         // then every mission list (level/mission suffix mismatch).
         if( mission >= 0 && mission <= GameplayManager::MAX_MISSIONS )
         {
-            dialogMatch = searchDialogListByConversationName( id, convName, m_missionLists[level][mission] );
+            dialogMatch = searchDialogListByConversationName( id, convKey, m_missionLists[level][mission] );
         }
         if( dialogMatch == NULL )
         {
-            dialogMatch = searchDialogListByConversationName( id, convName, m_missionLists[level][0] );
+            dialogMatch = searchDialogListByConversationName( id, convKey, m_missionLists[level][0] );
         }
         if( dialogMatch == NULL )
         {
-            dialogMatch = searchDialogListByConversationName( id, convName, m_genericDialogList );
+            dialogMatch = searchDialogListByConversationName( id, convKey, m_genericDialogList );
         }
         for( int l = 0; dialogMatch == NULL && l < GameplayManager::MAX_LEVELS; ++l )
         {
             for( int m = 0; dialogMatch == NULL && m <= GameplayManager::MAX_MISSIONS; ++m )
             {
-                dialogMatch = searchDialogListByConversationName( id, convName, m_missionLists[l][m] );
+                dialogMatch = searchDialogListByConversationName( id, convKey, m_missionLists[l][m] );
             }
         }
         if( dialogMatch != NULL )
         {
             GameLog_Recordf( "Dialog", "Conversation key %u matched by name only (character match failed) at level %d mission %d; playing it as scripted",
-                             convName, level + 1, mission );
+                             convKey, level + 1, mission );
         }
         else if( id == EVENT_CONVERSATION_INIT_DIALOG )
         {
             GameLog_Recordf( "Dialog", "No conversation found for key %u at level %d mission %d; letterbox Accept/Skip will finish the dialogue objective",
-                             convName, level + 1, mission );
+                             convKey, level + 1, mission );
         }
     }
 
