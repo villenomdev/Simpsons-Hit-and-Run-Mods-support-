@@ -117,7 +117,7 @@ static const unsigned INVALID_LOAD = 0xffffffff;
 // Update index this array by character slot. A hard-coded 64 here meant
 // slots 64..127 aliased sSpawnedCharacter/s_teleportDests, and quit
 // (Destroy) read teleport-dest zone strings as Blinker::mpMultiController.
-Blinker g_Blinkers[ CharacterManager::MAX_CHARACTERS ];
+Blinker g_Blinkers[ 128 ]; // == CharacterManager::MAX_CHARACTERS (private)
 
 /*
 ==============================================================================
