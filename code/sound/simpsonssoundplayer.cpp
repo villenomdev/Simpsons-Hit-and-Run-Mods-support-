@@ -373,7 +373,27 @@ bool SimpsonsSoundPlayer::QueueSound( IDaSoundResource* resource,
 //=============================================================================
 void SimpsonsSoundPlayer::PlayQueuedSound( SimpsonsSoundPlayerCallback* callback )
 {
-    rAssert( m_playa != NULL );
+    // Round 59: QueueSound() registers no callback, so when the queued
+    // file fails to load the round-58 cue recovery UnCapture()s the
+    // physical player without telling this wrapper.  m_playa then
+    // points at an uncaptured player and Play() crashed on accept.
+    // Treat the queued sound as already finished: release the wrapper
+    // slot/counter and notify the caller so dialog advances instead
+    // of hanging or crashing.
+    if( m_playa == NULL || !m_playa->IsCaptured() )
+    {
+        GameLog_Recordf( "Sound",
+            "[Sound] PlayQueuedSound on failed queue, completing immediately" );
+        if( m_playa != NULL )
+        {
+            dumpSoundPlayer();
+        }
+        if( callback != NULL )
+        {
+            callback->OnPlaybackComplete();
+        }
+        return;
+    }
 
     //
     // Play should not get stuck on pauses.  If this causes problems,
