@@ -654,7 +654,7 @@ void MissionScriptLoader::Register()
     console->AddFunction( "SetObjSound", LmlNoOp, "", 1, 2 );
     console->AddFunction( "SetObjSpeedKMH", LmlNoOp, "", 1, 2 );
     console->AddFunction( "SetObjThreshold", LmlNoOp, "", 1, 1 );
-    console->AddFunction( "SetObjUseCameraPosition", LmlNoOp, "", 1, 3 );
+    console->AddFunction( "SetObjUseCameraPosition", SetObjUseCameraPosition, "", 1, 1 );
     console->AddFunction( "SetCondTrigger", SetCondTrigger, "", 1, 1 );
     console->AddFunction( "SetCondThreshold", SetCondThreshold, "", 1, 1 );
     console->AddFunction( "SetCondDecay", SetCondDecay, "", 1, 2 );
@@ -6204,6 +6204,18 @@ void MissionScriptLoader::SetObjCameraName( int argc, const char** argv )
         if ( obj != NULL )
         {
             obj->SetCameraName( argv[ 1 ] );
+        }
+    }
+}
+
+void MissionScriptLoader::SetObjUseCameraPosition( int argc, const char** argv )
+{
+    if ( argc >= 2 && argv[ 1 ] != NULL && spInstance != NULL && spInstance->mpObjective != NULL )
+    {
+        CameraObjective* obj = dynamic_cast<CameraObjective*>( spInstance->mpObjective );
+        if ( obj != NULL )
+        {
+            obj->SetUseCameraPosition( atoi( argv[ 1 ] ) != 0 && strcmp( argv[ 1 ], "false" ) != 0 );
         }
     }
 }

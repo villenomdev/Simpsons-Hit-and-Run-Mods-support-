@@ -329,6 +329,7 @@ private:
     static void SetStageVehicleReset( int argc, const char** argv );
     static void SetObjTrigger( int argc, const char** argv );
     static void SetObjCameraName( int argc, const char** argv );
+    static void SetObjUseCameraPosition( int argc, const char** argv );
     static void SetObjMulticontName( int argc, const char** argv );
     static void SetObjCanSkip( int argc, const char** argv );
     static void AddObjTargetModel( int argc, const char** argv );
