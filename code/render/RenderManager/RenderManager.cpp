@@ -65,6 +65,8 @@
 #include <events/eventmanager.h>
 
 #include <meta/zoneeventlocator.h>
+#include <interiors/interiormanager.h>
+#include <debug/gamelog.h>
 #include <meta/occlusionlocator.h>
 #include <meta/triggervolume.h>
 
@@ -1757,7 +1759,26 @@ BEGIN_PROFILE( "RenderManager HandleEvent" );
                  pWorldRenderLayer()->ActivateWS(tName::MakeUID(pZEL->GetLWSDeactivates(j)));
              }
          }*/
-         if(pZEL->GetPlayerEntered()||mbDrivingTooFastLoad)
+         // While the player is inside a loaded interior, an exterior
+         // dynamic-zone volume must not stream: mod interiors can sit
+         // on exterior coordinates (the pipe warp teleports to the
+         // origin), so the teleport itself enters an exterior volume
+         // whose load list reloads Springfield and whose dump list
+         // discards the interior under the player.  Exiting relocates
+         // the player and re-arms the volumes, so the exterior load
+         // still happens then.
+         bool ignoreExteriorZone = !pZEL->IsInteriorLoad()
+             && GetInteriorManager()->IsInsideLoadedInterior();
+         if(ignoreExteriorZone && (pZEL->GetPlayerEntered()||mbDrivingTooFastLoad))
+         {
+            GameLog_Recordf( "Interior",
+                "Exterior zone volume ignored while inside interior (load0='%s' dump0='%s' interiorDump=%d)",
+                pZEL->GetNumLoadZones() > 0 ? pZEL->GetLoadZone(0) : "-",
+                pZEL->GetNumDumpZones() > 0 ? pZEL->GetDumpZone(0) : "-",
+                pZEL->IsInteriorDump() ? 1 : 0 );
+            mbDrivingTooFastLoad = false;
+         }
+         if(!ignoreExteriorZone && (pZEL->GetPlayerEntered()||mbDrivingTooFastLoad))
          {
             if(pZEL->IsInteriorLoad())
             {
