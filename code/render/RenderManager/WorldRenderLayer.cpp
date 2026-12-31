@@ -1672,12 +1672,17 @@ void WorldRenderLayer::DoPostDynaLoad()
 {
    if(mCurLoadIndex >= 0 && mCurLoadIndex < mLoadLists.mUseSize && mLoadLists[mCurLoadIndex])
    {
-      ZONE_DIAG("[Zone] loaded '%s' sentity=%d sphys=%d dphys=%d intersect=%d",
+      ZONE_DIAG("[Zone] loaded '%s' sentity=%d sphys=%d dphys=%d intersect=%d wsphere=%d anim=%d animcoll=%d fence=%d trig=%d",
                 mLoadLists[mCurLoadIndex]->mGiveItAFuckinName.GetText(),
                 mLoadLists[mCurLoadIndex]->mSEntityElems.mUseSize,
                 mLoadLists[mCurLoadIndex]->mSPhysElems.mUseSize,
                 mLoadLists[mCurLoadIndex]->mDPhysElems.mUseSize,
-                mLoadLists[mCurLoadIndex]->mIntersectElems.mUseSize);
+                mLoadLists[mCurLoadIndex]->mIntersectElems.mUseSize,
+                mLoadLists[mCurLoadIndex]->mWorldSphereElems.mUseSize,
+                mLoadLists[mCurLoadIndex]->mAnimElems.mUseSize,
+                mLoadLists[mCurLoadIndex]->mAnimCollElems.mUseSize,
+                mLoadLists[mCurLoadIndex]->mFenceElems.mUseSize,
+                mLoadLists[mCurLoadIndex]->mTrigVolElems.mUseSize);
    }
    rAssert(mDynaLoadState != msNoLoad);
    mDynaLoadState = msNoLoad;

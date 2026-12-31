@@ -1621,6 +1621,17 @@ void RenderManager::ThawFromPresentation( void )
 // Constraints: None.
 //
 //========================================================================
+void RenderManager::ClearOcclusionMarks()
+{
+    mbInVsibilityVolume = false;
+    mbIgnoreVisibilityClear = false;
+    if( pWorldScene() != NULL )
+    {
+        pWorldScene()->mStaticTreeWalker.AndTree(0x00000000);
+    }
+    GameLog_Recordf( "Interior", "Occlusion marks cleared" );
+}
+
 void RenderManager::HandleEvent( EventEnum id, void* pEventData )
 {
 BEGIN_PROFILE( "RenderManager HandleEvent" );
@@ -1667,6 +1678,18 @@ BEGIN_PROFILE( "RenderManager HandleEvent" );
    case EVENT_LOCATOR+LocatorEvent::OCCLUSION_ZONE:
    {
        OcclusionLocator* pOccLocator = ((OcclusionLocator*)pEventData);
+       // Mod interior over exterior coordinates (pipe warp to the
+       // origin): exterior occlusion volumes authored for Springfield
+       // mark the interior course subtrees invisible, leaving only
+       // backdrop/base (root-placed) rendering.  Mirror round 63.
+       if( GetInteriorManager()->IsInsideLoadedInterior() )
+       {
+           GameLog_Recordf( "Interior",
+               "Occlusion zone ignored while inside interior (entered=%d triggers=%d)",
+               pOccLocator->GetPlayerEntered() ? 1 : 0,
+               pOccLocator->GetNumTriggers() );
+           break;
+       }
        SpatialTreeIter& rTreeWalker = pWorldScene()->mStaticTreeWalker; 
 
        SphereSP occSphere;

@@ -70,6 +70,7 @@ public:
    // Accessors
    ///////////////////////////////////////////////////////////////////////
    WorldScene* pWorldScene();
+   void ClearOcclusionMarks();
    WorldRenderLayer* pWorldRenderLayer();
    inline int& rCurWorldRenderLayer();
 
