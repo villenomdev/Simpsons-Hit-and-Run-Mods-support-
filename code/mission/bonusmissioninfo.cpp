@@ -34,6 +34,8 @@
 #include <worldsim/character/character.h>
 #include <worldsim/traffic/trafficmanager.h>
 #include <worldsim/vehiclecentral.h>
+#include <interiors/interiormanager.h>
+#include <debug/gamelog.h>
 
 #include <memory/srrmemory.h>
 
@@ -744,7 +746,21 @@ void BonusMissionInfo::ResetCharacterPositions()
 
     if ( mChar1Pos && mDialogEventData.char1 )
     {
-        mDialogEventData.char1->RelocateAndReset( mChar1OldPos, mChar1Rotation );
+        // Round 66: a conversation-done restore firing after the
+        // interior entry teleport put the player back at the
+        // exterior dialogue position, leaving the interior
+        // course behind the camera (build 162 Toad pipe: only
+        // sky/disc/player visible).  Never restore the player
+        // out of a pending/loaded interior.
+        if( GetInteriorManager() && GetInteriorManager()->IsInsideLoadedInterior() )
+        {
+            GameLog_Recordf( "Interior",
+                "Bonus dialogue position restore ignored while inside interior" );
+        }
+        else
+        {
+            mDialogEventData.char1->RelocateAndReset( mChar1OldPos, mChar1Rotation );
+        }
     }
 
     if ( mChar2Pos && mDialogEventData.char2 )
