@@ -36,6 +36,11 @@ struct SFXPlayer
 {
     SimpsonsSoundPlayer soundPlayer;
     bool isKillable;
+    // Round 58: when this slot was last started and with what, so a slot
+    // whose completion callback never arrives can be recognised as stale
+    // (and stolen) instead of silencing every later short effect.
+    unsigned int startTimeMs;
+    char resourceName[ 32 ];
 };
 
 //=============================================================================

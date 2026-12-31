@@ -23,6 +23,19 @@
 #include <events/eventmanager.h>
 #include <events/eventdata.h>
 
+#include <radtime.hpp>
+#include <string.h>
+#include <debug/gamelog.h>
+
+// Round 58: a non-killable SFX slot (accept/scroll/back, jump,
+// mission_complete, stage_complete, ...) is only protected while it is
+// plausibly still playing.  Past this age its completion callback is
+// never coming (paused/stuck physical player, missing clip, ...), and
+// keeping it protected silences every later menu/short effect because
+// the sound is dropped here, before QueueSound is ever reached -- which
+// is why build 154's gamelog had zero [Sound] rejection lines.
+static const unsigned int s_staleSFXPlayerMs = 4000;
+
 //******************************************************************************
 //
 // Global Data, Local Data, Local Classes
@@ -83,6 +96,8 @@ SoundFXLogic::SoundFXLogic()
     for( i = 0; i < s_numSFXPlayers; i++ )
     {
         m_soundPlayers[i].isKillable = true;
+        m_soundPlayers[i].startTimeMs = 0;
+        m_soundPlayers[i].resourceName[0] = '\0';
     }
 }
 
@@ -132,6 +147,8 @@ SFXPlayer* SoundFXLogic::GetAvailableSFXPlayer( unsigned int* index )
 {
     unsigned int i;
     int lastKillable = -1;
+    int staleNonKillable = -1;
+    unsigned int now = ::radTimeGetMilliseconds();
 
     //
     // First, look for free players
@@ -150,6 +167,17 @@ SFXPlayer* SoundFXLogic::GetAvailableSFXPlayer( unsigned int* index )
         {
             lastKillable = i;
         }
+        else if( ( now - m_soundPlayers[i].startTimeMs ) > s_staleSFXPlayerMs )
+        {
+            // Oldest stale slot wins; startTimeMs is only set when a
+            // sound is started on the slot.
+            if( ( staleNonKillable == -1 )
+                || ( m_soundPlayers[i].startTimeMs
+                     < m_soundPlayers[staleNonKillable].startTimeMs ) )
+            {
+                staleNonKillable = static_cast<int>( i );
+            }
+        }
     }
 
     //
@@ -163,8 +191,25 @@ SFXPlayer* SoundFXLogic::GetAvailableSFXPlayer( unsigned int* index )
         }
         return( &(m_soundPlayers[lastKillable]) );
     }
+    else if( staleNonKillable != -1 )
+    {
+        GameLog_Recordf( "Sound",
+            "[Sound] stealing stale SFX slot %d resource='%s' ageMs=%u (all %u slots in use, none killable)",
+            staleNonKillable,
+            m_soundPlayers[staleNonKillable].resourceName,
+            now - m_soundPlayers[staleNonKillable].startTimeMs,
+            s_numSFXPlayers );
+        if( index != NULL )
+        {
+            *index = static_cast<unsigned int>( staleNonKillable );
+        }
+        return( &(m_soundPlayers[staleNonKillable]) );
+    }
     else
     {
+        GameLog_Recordf( "Sound",
+            "[Sound] SFX dropped: all %u slots in use, none killable, none stale yet",
+            s_numSFXPlayers );
         return( NULL );
     }
 }
@@ -212,10 +257,19 @@ bool SoundFXLogic::playSFXSound( const char* resource, bool killable,
         {
             callbackObj = this;
         }
-        player->soundPlayer.PlaySound( resource, callbackObj );
+        if( !player->soundPlayer.PlaySound( resource, callbackObj ) )
+        {
+            GameLog_Recordf( "Sound",
+                "[Sound] SFX PlaySound failed resource='%s' killable=%d",
+                resource, killable ? 1 : 0 );
+        }
         player->soundPlayer.SetTrim( trim );
         player->soundPlayer.SetPitch( pitch );
         player->isKillable = killable;
+        player->startTimeMs = ::radTimeGetMilliseconds();
+        strncpy( player->resourceName, resource,
+                 sizeof( player->resourceName ) - 1 );
+        player->resourceName[ sizeof( player->resourceName ) - 1 ] = '\0';
 
         success = true;
     }

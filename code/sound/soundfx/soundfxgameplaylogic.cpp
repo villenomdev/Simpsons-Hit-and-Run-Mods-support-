@@ -37,6 +37,7 @@
 #include <worldsim/vehiclecentral.h>
 #include <worldsim/avatarmanager.h>
 #include <mission/gameplaymanager.h>
+#include <debug/gamelog.h>
 
 //******************************************************************************
 //
@@ -517,8 +518,20 @@ void SoundFXGameplayLogic::handleCollisionEvent( SoundCollisionData* collisionDa
         {
             if( collisionPairMatches( i, collisionData->collObjA, collisionData->collObjB ) )
             {
-                // Collision sound already being played, do nothing
-                return;
+                // Round 58: only suppress the duplicate while the slot
+                // is plausibly still playing.  A stuck slot (completion
+                // callback never arrived) otherwise suppresses every
+                // later collision between this pair forever, silently.
+                unsigned int ageMs = ::radTimeGetMilliseconds()
+                    - m_collisionSounds[i].startTimeMs;
+                if( ageMs <= 1500 )
+                {
+                    // Collision sound already being played, do nothing
+                    return;
+                }
+                GameLog_Recordf( "Sound",
+                    "[Sound] collision slot %d stale ageMs=%u; not suppressing repeat collision",
+                    i, ageMs );
             }
         }
         else
@@ -530,9 +543,22 @@ void SoundFXGameplayLogic::handleCollisionEvent( SoundCollisionData* collisionDa
     if( i == s_numCollisionSounds )
     {
         //
-        // All players are being used
+        // All players are being used.  Round 58: the old code returned
+        // here, so once all six collision slots were stuck in use no
+        // collision sound could ever play again (startCollisionPlayer's
+        // steal was unreachable from this path).  Only bail while slot 0
+        // is plausibly still playing; past that, fall through and let
+        // startCollisionPlayer steal it.
         //
-        return;
+        unsigned int ageMs = ::radTimeGetMilliseconds()
+            - m_collisionSounds[0].startTimeMs;
+        if( ageMs <= 1500 )
+        {
+            return;
+        }
+        GameLog_Recordf( "Sound",
+            "[Sound] collision slots all in use, slot 0 stale ageMs=%u; stealing",
+            ageMs );
     }
 
     CollisionAttributes* attributes;
@@ -846,9 +872,11 @@ void SoundFXGameplayLogic::startCollisionPlayer( const char* soundName,
     if( index >= s_numCollisionSounds )
     {
         index = 0;
+        GameLog_Recordf( "Sound",
+            "[Sound] collision slots all in use; stealing slot 0 ageMs=%u for '%s'",
+            ::radTimeGetMilliseconds() - m_collisionSounds[0].startTimeMs,
+            soundName );
         m_collisionSounds[0].soundPlayer.Stop();
-
-        rWarningMsg( false, "Collision sound dropped for lack of players\n" );
     }
 
     //
@@ -856,6 +884,7 @@ void SoundFXGameplayLogic::startCollisionPlayer( const char* soundName,
     //
     m_collisionSounds[index].collObjA = objA;
     m_collisionSounds[index].collObjB = objB;
+    m_collisionSounds[index].startTimeMs = ::radTimeGetMilliseconds();
 
     //
     // Play the sound halfway between the positions of the

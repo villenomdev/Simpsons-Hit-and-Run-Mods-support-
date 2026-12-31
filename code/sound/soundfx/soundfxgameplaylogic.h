@@ -44,6 +44,9 @@ struct PositionalSFXPlayer
     PositionalSoundPlayer soundPlayer;
     void* collObjA;
     void* collObjB;
+    // Round 58: start time, so a stuck collision slot stops suppressing
+    // repeat collisions between the same pair forever.
+    unsigned int startTimeMs;
 };
 
 //=============================================================================
