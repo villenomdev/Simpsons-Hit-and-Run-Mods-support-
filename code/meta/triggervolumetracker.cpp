@@ -45,6 +45,9 @@
 #include <mission/mission.h>
 #include <mission/missionstage.h>
 
+#include <interiors/interiormanager.h>
+#include <debug/gamelog.h>
+
 #include <debug/profiler.h>
 
 #include <render/IntersectManager/IntersectManager.h>
@@ -1310,11 +1313,48 @@ void TriggerVolumeTracker::TestVolume( TriggerVolume* vol,
     if ( collision )
     {
         //Test to see if this is a DEATH volume.
-        if ( loc->GetDataType() == LocatorType::EVENT )
+        if ( loc && loc->GetDataType() == LocatorType::EVENT )
         {
             EventLocator* evtLoc = static_cast<EventLocator*>(loc);
             if ( evtLoc->GetEventType() == LocatorEvent::DEATH )
             {
+                // Round 69: a mod interior need not sit under its
+                // entrance (the pipe course is at the origin,
+                // ~225 m from the pipe), so it can overlap an
+                // exterior death volume.  That volume respawned
+                // the player at its exterior locator every 2 s
+                // (the HUD death-wash gate), with the wash
+                // pausing gameplay each time: scenario visible,
+                // flashes, no movement, then limbo once the
+                // entry snap window expired.  While inside a
+                // loaded interior, a death volume whose respawn
+                // point is far from the player belongs to the
+                // exterior and must not fire; a death volume
+                // authored for the interior respawns nearby and
+                // still works.
+                if ( playerID < MAX_PLAYERS &&
+                     GetInteriorManager() &&
+                     GetInteriorManager()->IsInsideLoadedInterior() )
+                {
+                    rmt::Vector respawnPos;
+                    evtLoc->GetLocation( &respawnPos );
+                    rmt::Vector delta;
+                    delta.Sub( respawnPos, center );
+                    if ( delta.MagnitudeSqr() > 50.0f * 50.0f )
+                    {
+                        static TriggerVolume* sLastIgnoredDeathVol = NULL;
+                        if ( sLastIgnoredDeathVol != vol )
+                        {
+                            sLastIgnoredDeathVol = vol;
+                            GameLog_Recordf( "Interior",
+                                "Exterior death volume '%s' ignored inside interior (player=(%.1f,%.1f,%.1f) respawn=(%.1f,%.1f,%.1f))",
+                                loc->GetName(),
+                                center.x, center.y, center.z,
+                                respawnPos.x, respawnPos.y, respawnPos.z );
+                        }
+                        return;
+                    }
+                }
                 //This is so that death volumes always say you're in them until you leave.
                 //Hack for Chuka.
                 vol->Trigger( playerID, true );
