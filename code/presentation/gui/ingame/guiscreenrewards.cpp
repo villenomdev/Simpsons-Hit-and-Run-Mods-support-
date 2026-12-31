@@ -60,12 +60,14 @@ const char* PHONE_BOOTH_3DMODEL_CARS_DIR = "art\\frontend\\dynaload\\cars\\";
 const char* PHONE_BOOTH_2DMODEL_CARS_DIR = "art\\frontend\\dynaload\\images\\cars2D\\";
 
 // Pedestal camera/lights for the 3D phone booth preview. This is the
-// same scene the purchase screen loads as rewardbg.p3d; the phone booth
-// page's RewardBG/PreviewWindow elements reference it as "phonebg" /
-// "3Dmodel" with camera "Pedestal_Camera", but the vanilla phone booth
-// code never loaded it because it only showed 2D cars2D sprites.
+// same scene the purchase screen loads as rewardbg.p3d. There is no
+// phonebg.p3d in the game data (round 72: loading that name failed on
+// every selection, leaving camera=none/light=none in the gamelog and
+// the preview rendered huge/distorted from a stale camera), so load
+// the real rewardbg.p3d, which carries Pedestal_Camera and
+// Pedestal_LightGroup.
 const char* PHONE_BOOTH_PREVIEW_BGD =
-    "art\\frontend\\scrooby\\resource\\pure3d\\phonebg.p3d";
+    "art\\frontend\\scrooby\\resource\\pure3d\\rewardbg.p3d";
 
 // Defined in libs/radcore/src/radfile/sdl/sdldrive.cpp. Resolves a
 // game-relative path inside the active mod (CustomFiles etc.) and
