@@ -1598,6 +1598,10 @@ bool radSdlDriveFindModFileForSlot( int slot, const char* rawFileName, char* out
 // each lockdown query in O(1).  Rebuilt when the active pair changes.
 static std::unordered_set<std::string> s_ConversationIndex[2];
 static std::unordered_map<std::string,std::string> s_ConversationBasename[2];
+// Round 65: conversation-pattern files in an audio format radsound
+// cannot use and the transcoder cannot decode (e.g. .mp3), kept only
+// so a miss can name the file instead of looking absent.
+static std::unordered_map<std::string,std::string> s_ConversationUnsupported[2];
 static std::string s_ConversationIndexSignature;
 
 static std::string LowerPath( std::string v )
@@ -1609,14 +1613,42 @@ static std::string LowerPath( std::string v )
 
 static std::string StripAudioExt( const std::string& v )
 {
-    size_t dot = v.rfind( '.' );
-    if( dot != std::string::npos )
+    std::string out = v;
+    // Trailing spaces/dots from archive node names never match a
+    // request; strip them from the key (the real path is kept).
+    while( !out.empty() && ( out.back() == ' ' || out.back() == '.' ) )
+        out.pop_back();
+    // Twice, so a double extension (name.rsd.ogg) keys as name.
+    for( int i = 0; i < 2; ++i )
     {
-        std::string ext = LowerPath( v.substr( dot ) );
-        if( ext == ".rsd" || ext == ".ogg" || ext == ".wav" )
-            return v.substr( 0, dot );
+        size_t dot = out.rfind( '.' );
+        if( dot == std::string::npos ) break;
+        std::string ext = LowerPath( out.substr( dot ) );
+        if( ext != ".rsd" && ext != ".ogg" && ext != ".wav" ) break;
+        out = out.substr( 0, dot );
+        while( !out.empty() && ( out.back() == ' ' || out.back() == '.' ) )
+            out.pop_back();
     }
-    return v;
+    return out;
+}
+
+static bool IsConversationPatternBase( const std::string& base )
+{
+    return base.compare( 0, 2, "c_" ) == 0 ||
+           base.find( "_convinit_" ) != std::string::npos ||
+           base.find( "_noboxconv_" ) != std::string::npos ||
+           base.find( "_tutorial_" ) != std::string::npos;
+}
+
+static bool HasUsableAudioExt( const std::string& name )
+{
+    std::string low = LowerPath( name );
+    while( !low.empty() && ( low.back() == ' ' || low.back() == '.' ) )
+        low.pop_back();
+    return low.size() > 4 &&
+           ( low.compare( low.size() - 4, 4, ".rsd" ) == 0 ||
+             low.compare( low.size() - 4, 4, ".ogg" ) == 0 ||
+             low.compare( low.size() - 4, 4, ".wav" ) == 0 );
 }
 
 // All actual paths under base matching rel (case-insensitive per
@@ -1665,13 +1697,72 @@ static void CollectConversationFiles( const std::string& dir, const std::string&
         if( stat( full.c_str(), &st ) != 0 ) continue;
         if( S_ISDIR( st.st_mode ) )
             CollectConversationFiles( full, rel, depth + 1, out, slot );
-        else
+        else if( HasUsableAudioExt( ent->d_name ) )
         {
             out.insert( StripAudioExt( LowerPath( rel ) ) );
             std::string base = StripAudioExt( LowerPath( ent->d_name ) );
             out.insert( "conversations/" + base );
             if( s_ConversationBasename[slot].find( base ) == s_ConversationBasename[slot].end() )
                 s_ConversationBasename[slot][base] = full;
+        }
+        else
+        {
+            std::string base = StripAudioExt( LowerPath( ent->d_name ) );
+            size_t dot = base.rfind( '.' );
+            if( dot != std::string::npos ) base = base.substr( 0, dot );
+            if( IsConversationPatternBase( base ) &&
+                s_ConversationUnsupported[slot].find( base ) == s_ConversationUnsupported[slot].end() )
+                s_ConversationUnsupported[slot][base] = full;
+        }
+    }
+    closedir( d );
+}
+
+// Round 65: one walk of each mod sub-root collecting conversation-
+// pattern audio by basename, wherever the author put it (sound/dialog
+// without conversations/, a character folder, the sub-root itself,
+// scripts/...).  Targeted prefixes above run first, so a file in the
+// canonical conversations/ folder always wins the basename slot.
+// art/movies/_merged are pruned at the first level: dialogue audio
+// does not live there and they hold most of a mod's file count.
+static void CollectConversationPatternFiles( const std::string& dir, int depth, int slot )
+{
+    if( depth > 8 ) return;
+    DIR* d = opendir( dir.c_str() );
+    if( d == NULL ) return;
+    struct dirent* ent;
+    while( ( ent = readdir( d ) ) != NULL )
+    {
+        if( ent->d_name[0] == '.' ) continue;
+        std::string full = dir + "/" + ent->d_name;
+        struct stat st;
+        if( stat( full.c_str(), &st ) != 0 ) continue;
+        if( S_ISDIR( st.st_mode ) )
+        {
+            if( strcasecmp( ent->d_name, "_merged" ) == 0 ) continue;
+            if( depth == 0 &&
+                ( strcasecmp( ent->d_name, "art" ) == 0 ||
+                  strcasecmp( ent->d_name, "movies" ) == 0 ) ) continue;
+            CollectConversationPatternFiles( full, depth + 1, slot );
+        }
+        else
+        {
+            std::string base = StripAudioExt( LowerPath( ent->d_name ) );
+            if( HasUsableAudioExt( ent->d_name ) )
+            {
+                if( !IsConversationPatternBase( base ) ) continue;
+                s_ConversationIndex[slot].insert( "conversations/" + base );
+                if( s_ConversationBasename[slot].find( base ) == s_ConversationBasename[slot].end() )
+                    s_ConversationBasename[slot][base] = full;
+            }
+            else
+            {
+                size_t dot = base.rfind( '.' );
+                if( dot != std::string::npos ) base = base.substr( 0, dot );
+                if( IsConversationPatternBase( base ) &&
+                    s_ConversationUnsupported[slot].find( base ) == s_ConversationUnsupported[slot].end() )
+                    s_ConversationUnsupported[slot][base] = full;
+            }
         }
     }
     closedir( d );
@@ -1685,6 +1776,31 @@ static void EnsureConversationIndex()
         const char* eff = ModManager::GetInstance().GetEffectiveActiveModDir( slot );
         sig += "|"; sig += s_ActiveMods[slot];
         sig += "|"; sig += ( eff != NULL ) ? eff : "";
+        // Re-extraction under the same name/dir must rebuild: the
+        // stamp (archive size+mtime) and root mtimes change with it.
+        const char* stampRoots[2] = { eff, NULL };
+        std::string namedRoot = std::string( s_ModsDirectory ) + "/" + s_ActiveMods[slot];
+        stampRoots[1] = namedRoot.c_str();
+        for( int r = 0; r < 2; ++r )
+        {
+            if( stampRoots[r] == NULL || stampRoots[r][0] == '\0' ) continue;
+            struct stat st;
+            char stampPath[1024];
+            snprintf( stampPath, sizeof(stampPath), "%s/.extracted_stamp", stampRoots[r] );
+            if( stat( stampPath, &st ) == 0 )
+            {
+                char buf[64];
+                snprintf( buf, sizeof(buf), "|%lld:%lld",
+                          (long long)st.st_mtime, (long long)st.st_size );
+                sig += buf;
+            }
+            if( stat( stampRoots[r], &st ) == 0 )
+            {
+                char buf[64];
+                snprintf( buf, sizeof(buf), "|d%lld", (long long)st.st_mtime );
+                sig += buf;
+            }
+        }
     }
     if( sig == s_ConversationIndexSignature ) return;
     s_ConversationIndexSignature = sig;
@@ -1697,13 +1813,21 @@ static void EnsureConversationIndex()
         "scripts/cars/conversations",
         "scripts/cars/sound/dialog/conversations",
         "sound/conversations",
-        "sound/dialog/conversations"
+        "sound/dialog/conversations",
+        "sound/dialog",
+        "dialog",
+        "dialog/conversations",
+        "scripts/conversations",
+        "scripts/sound/dialog/conversations",
+        "scripts/dialog/conversations",
+        "scripts/cars/sound/dialog"
     };
     const char* legacyDir = "/storage/emulated/0/simpsons_mods";
     for( int slot = 0; slot < 2; ++slot )
     {
         s_ConversationIndex[slot].clear();
         s_ConversationBasename[slot].clear();
+        s_ConversationUnsupported[slot].clear();
         if( s_ActiveMods[slot][0] == '\0' ||
             strcasecmp( s_ActiveMods[slot], "none" ) == 0 ) continue;
         std::vector<std::string> roots;
@@ -1712,6 +1836,8 @@ static void EnsureConversationIndex()
         roots.push_back( std::string( s_ModsDirectory ) + "/" + s_ActiveMods[slot] );
         if( strcmp( s_ModsDirectory, legacyDir ) != 0 )
             roots.push_back( std::string( legacyDir ) + "/" + s_ActiveMods[slot] );
+        std::sort( roots.begin(), roots.end() );
+        roots.erase( std::unique( roots.begin(), roots.end() ), roots.end() );
         for( size_t r = 0; r < roots.size(); ++r )
             for( size_t k = 0; k < sizeof(kSubs)/sizeof(kSubs[0]); ++k )
                 for( size_t q = 0; q < sizeof(kPrefixes)/sizeof(kPrefixes[0]); ++q )
@@ -1724,38 +1850,155 @@ static void EnsureConversationIndex()
                         CollectConversationFiles( dirs[i], "conversations", 0,
                                                   s_ConversationIndex[slot], slot );
                 }
+        // Then anywhere else in the mod (basename only, pattern-gated).
+        for( size_t r = 0; r < roots.size(); ++r )
+        {
+            for( size_t k = 0; k < sizeof(kSubs)/sizeof(kSubs[0]); ++k )
+            {
+                if( kSubs[k][0] == '\0' ) continue; // root handled below
+                std::vector<std::string> dirs;
+                FindSubdirsCI( roots[r], kSubs[k], dirs );
+                for( size_t i = 0; i < dirs.size(); ++i )
+                    CollectConversationPatternFiles( dirs[i], 0, slot );
+            }
+            // Files loose in the mod root itself (depth 8 = no recursion,
+            // so the sub-roots above are not walked a second time).
+            CollectConversationPatternFiles( roots[r], 8, slot );
+        }
     }
-    LOGI("[Mods] Conversation index built: mod1=%u mod2=%u files",
+    LOGI("[Mods] Conversation index built: mod1=%u mod2=%u files (basenames mod1=%u mod2=%u)",
          (unsigned)s_ConversationIndex[0].size(),
-         (unsigned)s_ConversationIndex[1].size());
+         (unsigned)s_ConversationIndex[1].size(),
+         (unsigned)s_ConversationBasename[0].size(),
+         (unsigned)s_ConversationBasename[1].size());
+}
+
+static bool ServeConversationBasenameHit( const std::string& foundPath,
+                                          const std::string& cleanName, int slot,
+                                          char* outPath, size_t outSize )
+{
+    struct stat st;
+    if( stat( foundPath.c_str(), &st ) != 0 || !S_ISREG( st.st_mode ) )
+        return false;
+    std::string servePath = foundPath;
+    // Round 65: a subfolder/AdditionalFiles .ogg/.wav must transcode
+    // like the exact-path search does; serving it raw hands radsound
+    // a non-RSD file and the cue fails despite the fallback hit.
+    if( !HasUsableAudioExt( foundPath ) ) return false;
+    std::string low = LowerPath( foundPath );
+    while( !low.empty() && ( low.back() == ' ' || low.back() == '.' ) )
+        low.pop_back();
+    if( low.compare( low.size() - 4, 4, ".rsd" ) != 0 )
+    {
+        std::string rsdTarget = foundPath.substr( 0, foundPath.rfind( '.' ) ) + ".rsd";
+        if( !TranscodeAudioToRsd( foundPath.c_str(), rsdTarget.c_str() ) )
+        {
+            LOGI("[Mods] Conversation basename hit but transcode failed mod %d: '%s' -> '%s'",
+                 slot + 1, cleanName.c_str(), foundPath.c_str());
+            return false;
+        }
+        servePath = rsdTarget;
+    }
+    strncpy( outPath, servePath.c_str(), outSize - 1 );
+    outPath[ outSize - 1 ] = '\0';
+    LOGI("[Mods] Conversation basename fallback mod %d: '%s' -> '%s'",
+         slot + 1, cleanName.c_str(), outPath);
+    return true;
 }
 
 static bool FindConversationByBasename( const std::string& cleanName, char* outPath, size_t outSize )
 {
     std::string clean = LowerPath( cleanName );
-    if( clean.compare( 0, 14, "conversations/" ) != 0 ) return false;
-    EnsureConversationIndex();
     size_t slash = clean.rfind( '/' );
-    std::string base = StripAudioExt( clean.substr( slash + 1 ) );
+    std::string base = StripAudioExt( slash == std::string::npos
+                                      ? clean : clean.substr( slash + 1 ) );
+    // Only conversation requests: a conversations/ path, or a
+    // conversation-pattern basename under some other prefix.
+    if( clean.find( "conversations/" ) == std::string::npos &&
+        !IsConversationPatternBase( base ) )
+        return false;
+    EnsureConversationIndex();
+
+    // Candidate basenames: the request itself, then each layer's
+    // redirection target (a redirect to a file outside the exact
+    // conversations/ path used to dead-end here).
+    std::vector<std::string> candidates;
+    candidates.push_back( base );
     for( int slot = 1; slot >= 0; --slot )
     {
-        if( IsOccludedForLayer( slot, clean.c_str() ) ) continue;
-        std::unordered_map<std::string,std::string>::const_iterator it =
-            s_ConversationBasename[slot].find( base );
-        if( it != s_ConversationBasename[slot].end() )
+        std::string redirected;
+        if( CheckPathRedirectionForSlot( slot, clean.c_str(), redirected ) )
         {
-            struct stat st;
-            if( stat( it->second.c_str(), &st ) == 0 && S_ISREG( st.st_mode ) )
-            {
-                strncpy( outPath, it->second.c_str(), outSize - 1 );
-                outPath[ outSize - 1 ] = '\0';
-                LOGI("[Mods] Conversation basename fallback mod %d: '%s' -> '%s'",
-                     slot + 1, cleanName.c_str(), outPath);
-                return true;
-            }
+            std::string tgt = LowerPath( NormalizeModPath( redirected ) );
+            size_t tSlash = tgt.rfind( '/' );
+            std::string tgtBase = StripAudioExt( tSlash == std::string::npos
+                                                 ? tgt : tgt.substr( tSlash + 1 ) );
+            if( tgtBase != base )
+                candidates.push_back( tgtBase );
         }
     }
-    LOGI("[Mods] Conversation file not in any mod layer: '%s'", cleanName.c_str());
+
+    for( size_t c = 0; c < candidates.size(); ++c )
+        for( int slot = 1; slot >= 0; --slot )
+        {
+            if( IsOccludedForLayer( slot, clean.c_str() ) ) continue;
+            std::unordered_map<std::string,std::string>::const_iterator it =
+                s_ConversationBasename[slot].find( candidates[c] );
+            if( it != s_ConversationBasename[slot].end() &&
+                ServeConversationBasenameHit( it->second, cleanName, slot,
+                                              outPath, outSize ) )
+                return true;
+        }
+
+    // Miss: name what almost matched, so the gamelog alone separates
+    // "author did not ship it / shipped it under another name" from
+    // "shipped somewhere the index does not look".
+    for( int slot = 1; slot >= 0; --slot )
+    {
+        std::unordered_map<std::string,std::string>::const_iterator uit =
+            s_ConversationUnsupported[slot].find( base );
+        if( uit != s_ConversationUnsupported[slot].end() )
+            LOGI("[Mods] Conversation file in unsupported format mod %d: '%s' -> '%s'",
+                 slot + 1, cleanName.c_str(), uit->second.c_str());
+    }
+    std::string family = base;
+    size_t u1 = base.find( '_' );
+    size_t u2 = ( u1 == std::string::npos ) ? std::string::npos
+                                            : base.find( '_', u1 + 1 );
+    if( u2 != std::string::npos ) family = base.substr( 0, u2 + 1 );
+    std::string speaker;
+    size_t conv = base.find( "_convinit_" );
+    if( conv == std::string::npos ) conv = base.find( "_noboxconv_" );
+    if( conv != std::string::npos )
+    {
+        size_t codeStart = base.find( '_', conv + 1 );
+        if( codeStart != std::string::npos )
+        {
+            size_t codeEnd = base.find( '_', codeStart + 1 );
+            speaker = base.substr( codeStart,
+                ( codeEnd == std::string::npos ? base.size() : codeEnd ) - codeStart + 1 );
+        }
+    }
+    int nearLogged = 0;
+    for( int slot = 1; slot >= 0 && nearLogged < 8; --slot )
+        for( std::unordered_map<std::string,std::string>::const_iterator it =
+                 s_ConversationBasename[slot].begin();
+             it != s_ConversationBasename[slot].end() && nearLogged < 8; ++it )
+        {
+            if( it->first == base ) continue;
+            if( it->first.compare( 0, family.size(), family ) == 0 ||
+                ( speaker.size() > 2 &&
+                  it->first.find( speaker ) != std::string::npos ) )
+            {
+                LOGI("[Mods] Conversation near-miss mod %d: wanted '%s', mod has '%s'",
+                     slot + 1, base.c_str(), it->second.c_str());
+                ++nearLogged;
+            }
+        }
+    LOGI("[Mods] Conversation file not in any mod layer: '%s' (index mod1=%u mod2=%u, near-misses=%d)",
+         cleanName.c_str(),
+         (unsigned)s_ConversationBasename[0].size(),
+         (unsigned)s_ConversationBasename[1].size(), nearLogged);
     return false;
 }
 
