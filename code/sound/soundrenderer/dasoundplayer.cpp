@@ -33,6 +33,7 @@
 #include <sound/soundrenderer/soundnucleus.hpp>
 
 #include <main/commandlineoptions.h>
+#include <debug/gamelog.h>
 
 //=============================================================================
 // Static Variables (outside namespace)
@@ -215,7 +216,31 @@ void daSoundClipStreamPlayer::UpdateClip( void )
                     {
                         HookUpAndCuePlayer( );
                     }
-              
+                    else if ( pFileInstance->GetState( ) == daSoundFileInstance::UnLoaded )
+                    {
+                        // Round 58: the cluster holding this clip is not
+                        // loaded (or was unloaded under us), so it will
+                        // never become Loaded.  Waiting here captured the
+                        // physical player and its wrapper forever, with
+                        // no log and no completion callback.  Fail the
+                        // cue instead so both are released.
+                        char fileName[ 128 ];
+                        fileName[ 0 ] = '\0';
+                        pFileInstance->GetFileName( fileName, sizeof( fileName ) );
+                        GameLog_Recordf( "Sound",
+                            "[Sound] clip cue failed, file not loaded file='%s' group=%d pauseCount=%u",
+                            fileName,
+                            static_cast<int>( GetSoundGroup( ) ),
+                            m_PauseCount );
+                        m_State = State_Done;
+                        m_CueingState = CueingState_Null;
+                        UnCapture( );
+                        if ( m_pStateChangeCallback )
+                        {
+                            m_pStateChangeCallback->OnSoundDone( m_pStateChangeCallbackUserData );
+                        }
+                    }
+
                     break;
                 }
                 case CueingState_Player:
@@ -285,7 +310,34 @@ void daSoundClipStreamPlayer::UpdateClip( void )
                 case IRadSoundClipPlayer::NoClip:
                 case IRadSoundClipPlayer::Queueing:
                 case IRadSoundClipPlayer::QueuedPlay:
-                    rAssert( false );
+                    // Round 58: we believe we are playing but the clip
+                    // player has no clip (missing .rsd, clip load failed)
+                    // or never left queueing.  The old code only asserted
+                    // and stayed in State_Playing forever, leaking this
+                    // physical player and the wrapper slot above it --
+                    // after enough of these, short effects go silent
+                    // with nothing in the gamelog.  Finish instead.
+                    {
+                        char fileName[ 128 ];
+                        fileName[ 0 ] = '\0';
+                        if ( m_pAllocatedResource != NULL )
+                        {
+                            GetFileName( fileName, sizeof( fileName ) );
+                        }
+                        GameLog_Recordf( "Sound",
+                            "[Sound] clip player stuck in Playing, recovering file='%s' group=%d clipState=%d pauseCount=%u trim=%.3f",
+                            fileName,
+                            static_cast<int>( GetSoundGroup( ) ),
+                            static_cast<int>( state ),
+                            m_PauseCount,
+                            m_CurrentTrim );
+                    }
+                    m_State = State_Done;
+                    UnCapture( );
+                    if ( m_pStateChangeCallback )
+                    {
+                        m_pStateChangeCallback->OnSoundDone( m_pStateChangeCallbackUserData );
+                    }
                     break;
                 case IRadSoundClipPlayer::Playing:
                     rAssert( 0 == m_PauseCount );
@@ -398,7 +450,26 @@ void daSoundClipStreamPlayer::UpdateStream( void )
                             HookUpAndCuePlayer( );
                         }
                     }
-                    
+                    else if ( pFileInstance->GetState( ) == daSoundFileInstance::UnLoaded )
+                    {
+                        // Round 58: see clip cue failure above.
+                        char fileName[ 128 ];
+                        fileName[ 0 ] = '\0';
+                        pFileInstance->GetFileName( fileName, sizeof( fileName ) );
+                        GameLog_Recordf( "Sound",
+                            "[Sound] stream cue failed, file not loaded file='%s' group=%d pauseCount=%u",
+                            fileName,
+                            static_cast<int>( GetSoundGroup( ) ),
+                            m_PauseCount );
+                        m_State = State_Done;
+                        m_CueingState = CueingState_Null;
+                        UnCapture( );
+                        if ( m_pStateChangeCallback )
+                        {
+                            m_pStateChangeCallback->OnSoundDone( m_pStateChangeCallbackUserData );
+                        }
+                    }
+
                     break;              
                 }
                 case CueingState_Player:
@@ -472,7 +543,18 @@ void daSoundClipStreamPlayer::UpdateStream( void )
             switch( state )
             {
                 case IRadSoundStreamPlayer::Queueing:
-                    rAssert(false);
+                    // Round 58: same stuck-Playing recovery as clips.
+                    GameLog_Recordf( "Sound",
+                        "[Sound] stream player stuck in Playing/Queueing, recovering group=%d pauseCount=%u trim=%.3f",
+                        static_cast<int>( GetSoundGroup( ) ),
+                        m_PauseCount,
+                        m_CurrentTrim );
+                    m_State = State_Done;
+                    UnCapture( );
+                    if ( m_pStateChangeCallback )
+                    {
+                        m_pStateChangeCallback->OnSoundDone( m_pStateChangeCallbackUserData );
+                    }
                     break;
                 case IRadSoundStreamPlayer::Paused:
                     rAssert( 0 < m_PauseCount );

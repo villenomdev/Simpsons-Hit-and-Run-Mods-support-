@@ -33,6 +33,7 @@
 #include <sound/soundmanager.h>
 
 #include <memory/srrmemory.h>
+#include <debug/gamelog.h>
 
 //=============================================================================
 // Static Variables (outside namespace)
@@ -517,6 +518,25 @@ void daSoundTuner::ActivateSituationalDuck( IDaSoundFadeState* pObject,
                                            bool fadeIn )
 {
     activateDuckInternal( pObject, pUserData, fadeIn, m_situationFaders[situation] );
+
+    // Round 58: duck state was invisible in the gamelog.  Log the
+    // resulting target (minimum across all situations) so a stuck
+    // PAUSE/MISSION/JUST_MUSIC duck -- SFX target 0 while music stays
+    // up -- is directly visible next time.  Situations: 0 full fade,
+    // 1 pause, 2 mission, 3 letterbox, 4 dialog, 5 store, 6 onfoot,
+    // 7 minigame, 8 just-music, 9 credits.
+    {
+        DuckVolumeSet target;
+        calculateDuckedVolumes( target );
+        GameLog_Recordf( "Sound",
+            "[Sound] duck situation=%d fadeIn=%d target sfx=%.2f car=%.2f music=%.2f dialog=%.2f amb=%.2f",
+            static_cast<int>( situation ), fadeIn ? 1 : 0,
+            target.duckVolume[DUCK_SFX],
+            target.duckVolume[DUCK_CAR],
+            target.duckVolume[DUCK_MUSIC],
+            target.duckVolume[DUCK_DIALOG],
+            target.duckVolume[DUCK_AMBIENCE] );
+    }
 }
 
 //=============================================================================
@@ -545,6 +565,7 @@ void daSoundTuner::ResetDuck()
     }
 
     activateDuckInternal( NULL, NULL, true, m_pDuckFade );
+    GameLog_Recordf( "Sound", "[Sound] duck reset (all situations cleared)" );
 }
 
 //=============================================================================

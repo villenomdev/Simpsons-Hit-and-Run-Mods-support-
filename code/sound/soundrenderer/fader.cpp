@@ -64,6 +64,14 @@ Fader::Fader( globalSettings* duckSettings,
     m_State = FadedIn;
     m_callback = NULL;
     m_nextUpdatableFader = NULL;
+    // Round 58: current/target were uninitialised until the first
+    // Fade(); GetState() could read garbage before that.
+    for( unsigned int i = 0; i < NUM_DUCK_VOLUMES; i++ )
+    {
+        m_currentVolumes.duckVolume[i] = 1.0f;
+        m_targetVolumes.duckVolume[i] = 1.0f;
+        m_stepValues[i] = 0.0f;
+    }
 
     ReinitializeFader( duckSettings );
 }
@@ -243,11 +251,17 @@ Fader::State Fader::GetState( void )
 
     //
     // Test each of the fading volumes.  If one of them hasn't hit
-    // the target yet, we're still fading
+    // the target yet, we're still fading.
+    //
+    // Round 58: compare against the actual fade target, not 1.0/global
+    // settings.  When another duck situation is still active the
+    // target is that situation's level (e.g. SFX 0.5), so the old test
+    // never reported FadedIn/FadedOut: the tuner's active-fade record
+    // was never retired and its completion callback never fired.
     //
     for( i = 0; i < NUM_DUCK_VOLUMES; i++ )
     {
-        targetValue = m_In ? 1.0f : m_globalDuckSettings.duckVolume[i];
+        targetValue = m_targetVolumes.duckVolume[i];
 
         if( m_currentVolumes.duckVolume[i] != targetValue )
         {

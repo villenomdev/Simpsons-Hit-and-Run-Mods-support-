@@ -41,6 +41,7 @@
 #include <p3d/p3dtypes.hpp>
 
 #include <radobjectbtree.hpp>
+#include <debug/gamelog.h>
 
 
 //=============================================================================
@@ -500,16 +501,33 @@ void daSoundPlayerManager::PausePlayers
 )
 {
     //
-    // Pause all players
+    // Pause all players.  Round 58: only pause players that are not
+    // already paused.  Pause() is a counter and ContinuePlayers() only
+    // decrements once, so re-issuing PausePlayers (StopForMovie's
+    // re-issue path, FMV load wait loop) leaked pause counts: players
+    // that were playing stayed paused forever, never fired their
+    // completion callback, and their wrapper slots died one by one.
     //
+    unsigned int paused = 0;
+    unsigned int alreadyPaused = 0;
     daSoundPlayerBase* pPlayer = daSoundPlayerBase::GetLinkedClassHead( );
     while( pPlayer != NULL )
     {
-        pPlayer->Pause( );
+        if( pPlayer->IsPaused() )
+        {
+            ++alreadyPaused;
+        }
+        else
+        {
+            pPlayer->Pause( );
+            ++paused;
+        }
 
         // Move on
         pPlayer = pPlayer->GetLinkedClassNext( );
     }
+    GameLog_Recordf( "Sound",
+        "[Sound] PausePlayers paused=%u alreadyPaused=%u", paused, alreadyPaused );
 }
 
 //=============================================================================
@@ -568,17 +586,21 @@ void daSoundPlayerManager::ContinuePlayers
     //
     // Continue all players
     //
+    unsigned int continued = 0;
     daSoundPlayerBase* pPlayer = daSoundPlayerBase::GetLinkedClassHead( );
     while( pPlayer != NULL )
     {
         if( pPlayer->IsPaused() )
         {
             pPlayer->Continue( );
+            ++continued;
         }
 
         // Move on
         pPlayer = pPlayer->GetLinkedClassNext( );
     }
+    GameLog_Recordf( "Sound",
+        "[Sound] ContinuePlayers continued=%u", continued );
 }
 
 //=============================================================================
