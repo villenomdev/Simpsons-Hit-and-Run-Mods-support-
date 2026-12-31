@@ -2537,6 +2537,29 @@ void InteriorManager::SetupLightsAndAnims()
                 // darker than the same course in the reference.
                 sun->SetViewLights( rl->pView( PLAYER_ONE ) );
                 sunFallbackLights = sun->GetNumLights();
+                // Round 71: scoped brightness boost.  This branch
+                // only runs inside an interior with NO authored
+                // light group (e.g. the Toad course), where the
+                // exterior sun ambient leaves the course far
+                // darker than the reference.  Raise the view
+                // ambient floor for this interior only; authored
+                // InteriorLightGroup interiors and the exterior
+                // are untouched, and SwitchToExterior restores
+                // the authored sun ambient on exit.
+                {
+                    tView* view = rl->pView( PLAYER_ONE );
+                    tColour amb = view->GetAmbientLight();
+                    const int floorLevel = 160;
+                    tColour boosted(
+                        amb.Red()   < floorLevel ? floorLevel : amb.Red(),
+                        amb.Green() < floorLevel ? floorLevel : amb.Green(),
+                        amb.Blue()  < floorLevel ? floorLevel : amb.Blue() );
+                    view->SetAmbientLight( boosted );
+                    GameLog_Recordf( "Interior",
+                        "Sun-fallback interior ambient boosted (%d,%d,%d) -> (%d,%d,%d)",
+                        amb.Red(), amb.Green(), amb.Blue(),
+                        boosted.Red(), boosted.Green(), boosted.Blue() );
+                }
             }
         }
     }
@@ -2734,9 +2757,17 @@ void InteriorManager::SwitchToExterior()
     rAssert( sun );
     p3d::inventory->PopSection();
 
-    for(int j=0;j<sun->GetNumLights();j++)
+    // Round 71: restore the exterior exactly as authored.
+    // SetViewLights routes the sun ambient light back to the view
+    // ambient colour; the old loop added it as a positional light
+    // and never restored the ambient, so any interior ambient
+    // (including the round 71 boost) leaked into the exterior.
+    sun->SetViewLights( view );
     {
-        view->AddLight( sun->GetLight(j) );
+        tColour amb = view->GetAmbientLight();
+        GameLog_Recordf( "Interior",
+            "Exterior sun restored, ambient (%d,%d,%d)",
+            amb.Red(), amb.Green(), amb.Blue() );
     }
 
     tRefCounted::Release(mInteriorAnimations);
