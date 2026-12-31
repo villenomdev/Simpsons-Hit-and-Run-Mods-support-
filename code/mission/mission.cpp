@@ -414,6 +414,10 @@ void Mission::Finalize()
 {
     GameLog_Recordf( "Mission", "[Mission] finalize mission='%s' stage=%d/%u", mcName, mCurrentStage, mNumMissionStages );
     MissionStage::RestoreStageCharacterModel();
+    // Aborting/completing inside an interior (pipe warp) left the
+    // interior state set, so round-63 exterior-volume suppression
+    // never lifted and the player stayed trapped in the limbo.
+    GetInteriorManager()->ForceExteriorReset();
     GameLog::LogDiagnosticSummary( "mission finalize" );
     SetToStage( -1 );
 

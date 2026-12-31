@@ -2945,12 +2945,18 @@ void MissionStage::RestoreStageCharacterModel()
         return;
     }
     Character* player = GetCharacterManager()->GetCharacter( 0 );
-    if ( player != NULL &&
-         GetCharacterManager()->IsModelLoaded( s_SavedPlayerModel ) )
+    if ( player != NULL )
     {
+        // SwapData loads the model asynchronously (dummy puppet until
+        // ready).  Gating on IsModelLoaded here dropped the restore
+        // entirely when the original model had been garbage-collected
+        // while the stage skin was active, and the saved name was
+        // cleared below, so the Toad skin stuck after cancelling.
         const char* anim = s_SavedPlayerAnim[0] != '\0' ? s_SavedPlayerAnim
             : GetCharacterManager()->GetAnimName( player );
-        GameLog_Recordf( "MissionStage", "Restoring player model '%s'", s_SavedPlayerModel );
+        GameLog_Recordf( "MissionStage", "Restoring player model '%s' (loaded=%d)",
+            s_SavedPlayerModel,
+            GetCharacterManager()->IsModelLoaded( s_SavedPlayerModel ) ? 1 : 0 );
         GetCharacterManager()->SwapData( player, s_SavedPlayerModel, anim );
     }
     s_SavedPlayerModel[0] = '\0';
