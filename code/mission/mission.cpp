@@ -413,6 +413,7 @@ void Mission::Initialize( GameMemoryAllocator heap)
 void Mission::Finalize()
 {
     GameLog_Recordf( "Mission", "[Mission] finalize mission='%s' stage=%d/%u", mcName, mCurrentStage, mNumMissionStages );
+    MissionStage::RestoreStageCharacterModel();
     GameLog::LogDiagnosticSummary( "mission finalize" );
     SetToStage( -1 );
 

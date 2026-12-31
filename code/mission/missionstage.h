@@ -357,7 +357,8 @@ public:
     void SetStageHitAndRunDecayInterior( float rate ) { mStageHitAndRunDecayInterior = rate; }
     void SetStageHitAndRunFine( int fine ) { mStageHitAndRunFine = fine; }
     void SetStagePayout( int payout ) { mStagePayout = payout; }
-    void SetStageCharacterModel( const char* model );
+    void SetStageCharacterModel( const char* model, const char* anim = NULL );
+    static void RestoreStageCharacterModel();
     void SetStageParkedCarsEnabled( int enabled ) { mStageParkedCarsEnabled = enabled; }
     void SetStagePedsEnabled( int enabled ) { mStagePedsEnabled = enabled; }
     void SetStageVehicleReset( const char* vehicleName );
@@ -583,6 +584,7 @@ private:
     int mStageHitAndRunFine;
     int mStagePayout;
     char mStageCharacterModel[ 32 ];
+    char mStageCharacterAnim[ 32 ];
     int mStageParkedCarsEnabled;
     int mStagePedsEnabled;
     char mStageVehicleResetName[ 32 ];

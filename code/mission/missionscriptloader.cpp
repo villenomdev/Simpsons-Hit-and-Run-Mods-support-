@@ -6164,7 +6164,7 @@ void MissionScriptLoader::SetStageCharacterModel( int argc, const char** argv )
 {
     if ( argc >= 2 && argv[ 1 ] != NULL && spInstance != NULL && spInstance->mpStage != NULL )
     {
-        spInstance->mpStage->SetStageCharacterModel( argv[ 1 ] );
+        spInstance->mpStage->SetStageCharacterModel( argv[ 1 ], argc >= 3 ? argv[ 2 ] : NULL );
     }
 }
 

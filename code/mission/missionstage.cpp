@@ -78,6 +78,9 @@
 
 #include <roads/roadmanager.h>
 #include <roads/road.h>
+
+static char s_SavedPlayerModel[ 32 ] = "";
+static char s_SavedPlayerAnim[ 32 ] = "";
 #include <roads/roadsegment.h>
 #include <roads/intersection.h>
 
@@ -218,6 +221,7 @@ MissionStage::MissionStage() :
     strcpy(mCharacterToHide,"NULL");
     mCheckpointDynaLoadData[0] = '\0';
     mStageCharacterModel[0] = '\0';
+    mStageCharacterAnim[0] = '\0';
     mStageVehicleResetName[0] = '\0';
     mbLevelOver =false;
     mbGameOver = false;
@@ -1361,8 +1365,29 @@ void MissionStage::Reset()
         Character* player = GetCharacterManager()->GetCharacter( 0 );
         if ( player != NULL && GetCharacterManager()->IsModelLoaded( mStageCharacterModel ) )
         {
-            GetCharacterManager()->SwapData( player, mStageCharacterModel, GetCharacterManager()->GetAnimName( player ) );
+            if ( s_SavedPlayerModel[0] == '\0' )
+            {
+                const char* curModel = GetCharacterManager()->GetModelName( player );
+                const char* curAnim = GetCharacterManager()->GetAnimName( player );
+                if ( curModel != NULL && strcmp( curModel, mStageCharacterModel ) != 0 )
+                {
+                    strncpy( s_SavedPlayerModel, curModel, sizeof( s_SavedPlayerModel ) - 1 );
+                    s_SavedPlayerModel[ sizeof( s_SavedPlayerModel ) - 1 ] = '\0';
+                    if ( curAnim != NULL )
+                    {
+                        strncpy( s_SavedPlayerAnim, curAnim, sizeof( s_SavedPlayerAnim ) - 1 );
+                        s_SavedPlayerAnim[ sizeof( s_SavedPlayerAnim ) - 1 ] = '\0';
+                    }
+                }
+            }
+            const char* anim = mStageCharacterAnim[0] != '\0' ? mStageCharacterAnim
+                : GetCharacterManager()->GetAnimName( player );
+            GetCharacterManager()->SwapData( player, mStageCharacterModel, anim );
         }
+    }
+    else
+    {
+        RestoreStageCharacterModel();
     }
 
     if ( mStageVehicleResetName[0] != '\0' )
@@ -2908,12 +2933,41 @@ void MissionStage::SetCheckpointDynaLoadData( const char* data )
     }
 }
 
-void MissionStage::SetStageCharacterModel( const char* model )
+// SetStageCharacterModel is stage-scoped: remember the player's real
+// model/anim before the first swap so a later stage without the
+// command, mission completion or cancel restores it (Toad skin used
+// to stick after cancelling the bonus mission).
+
+void MissionStage::RestoreStageCharacterModel()
+{
+    if ( s_SavedPlayerModel[0] == '\0' )
+    {
+        return;
+    }
+    Character* player = GetCharacterManager()->GetCharacter( 0 );
+    if ( player != NULL &&
+         GetCharacterManager()->IsModelLoaded( s_SavedPlayerModel ) )
+    {
+        const char* anim = s_SavedPlayerAnim[0] != '\0' ? s_SavedPlayerAnim
+            : GetCharacterManager()->GetAnimName( player );
+        GameLog_Recordf( "MissionStage", "Restoring player model '%s'", s_SavedPlayerModel );
+        GetCharacterManager()->SwapData( player, s_SavedPlayerModel, anim );
+    }
+    s_SavedPlayerModel[0] = '\0';
+    s_SavedPlayerAnim[0] = '\0';
+}
+
+void MissionStage::SetStageCharacterModel( const char* model, const char* anim )
 {
     if ( model != NULL )
     {
         strncpy( mStageCharacterModel, model, sizeof( mStageCharacterModel ) - 1 );
         mStageCharacterModel[ sizeof( mStageCharacterModel ) - 1 ] = '\0';
+    }
+    if ( anim != NULL )
+    {
+        strncpy( mStageCharacterAnim, anim, sizeof( mStageCharacterAnim ) - 1 );
+        mStageCharacterAnim[ sizeof( mStageCharacterAnim ) - 1 ] = '\0';
     }
 }
 
