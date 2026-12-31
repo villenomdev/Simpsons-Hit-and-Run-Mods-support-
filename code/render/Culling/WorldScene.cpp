@@ -19,6 +19,8 @@
 
 #include <render/Culling/Matrix3f.h>
 #include <camera/supercammanager.h>
+#include <interiors/interiormanager.h>
+#include <debug/gamelog.h>
 
 #include <raddebugwatch.hpp>
 #include <radtime.hpp>
@@ -281,6 +283,17 @@ bool WorldScene::IsSphereInCone( rmt::Vector& irCenter, float iRadius )
     {
         return true;
     }
+    // Round 65: inside a loaded interior, do not cone-cull world
+    // entities.  A mod interior is a handful of large merged
+    // entities (l1i04: sentity=3) whose bounding-sphere centre can
+    // sit behind/outside the follow-camera cone while parts of the
+    // course are in view; backdrop/disc (centred on the player)
+    // passed and the course vanished.  GL frustum clipping still
+    // applies to the submitted geometry.
+    if ( GetInteriorManager() && GetInteriorManager()->IsInsideLoadedInterior() )
+    {
+        return true;
+    }
 
     // nv:  cull small things that are far away
     const float SMALL_THING = 0.85f;
@@ -338,6 +351,20 @@ void WorldScene::HandleEvent( EventEnum id, void* pEventData )
     if(id==EVENT_LOCATOR+LocatorEvent::FAR_PLANE)
     {
         unsigned int newDrawDist = ((EventLocator*)pEventData)->GetData();
+        // Round 65: mirror rounds 63/64 (dynamic-zone / occlusion).
+        // Teleporting into a mod interior over exterior coordinates
+        // enters exterior FAR_PLANE volumes; a small authored draw
+        // distance shrinks the MarkCameraVisible sphere so leaf
+        // nodes (the course) are never visited while root-node
+        // backdrop/disc still render.
+        if ( GetInteriorManager() && GetInteriorManager()->IsInsideLoadedInterior() )
+        {
+            GameLog_Recordf( "Interior",
+                "Far-plane volume ignored while inside interior (entered=%d data=%u drawDist=%.1f)",
+                ((EventLocator*)pEventData)->GetPlayerEntered() ? 1 : 0,
+                newDrawDist, mDrawDist );
+            return;
+        }
  
         if(((EventLocator*)pEventData)->GetPlayerID()<1)
         {
@@ -1614,6 +1641,28 @@ END_PROFILE("list construction")
 
     if(DebugRenderGeoCount > sMaxDebugGeoCount )
       sMaxDebugGeoCount = DebugRenderGeoCount;
+   // Round 65 diagnostic: once a second inside an interior, prove
+   // what was submitted (nodes/entities/opaque/translucent) and
+   // where the camera was, so a still-invisible course can be
+   // separated into submission vs shading/depth.
+   if ( GetInteriorManager() && GetInteriorManager()->IsInsideLoadedInterior() )
+   {
+       static unsigned int sInteriorDiagLast = 0;
+       unsigned int nowMs = radTimeGetMilliseconds();
+       if ( nowMs - sInteriorDiagLast >= 1000 )
+       {
+           sInteriorDiagLast = nowMs;
+           rmt::Vector camPos, camTarget;
+           ipCam->GetPosition(&camPos);
+           ipCam->GetTarget(&camTarget);
+           GameLog_Recordf( "Interior",
+               "Render diag nodes=%d geo=%d opaque=%d translucent=%d drawDist=%.1f cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)",
+               DebugRenderNodeCount, DebugRenderGeoCount,
+               (int)mpZSorts.size(), (int)mpZSortsPass2.size(),
+               mDrawDist, camPos.x, camPos.y, camPos.z,
+               camTarget.x, camTarget.y, camTarget.z );
+       }
+   }
    //Assert: we are not drawing more geometries that we have 
    //(ie, drawing everything twice or something)
    //rAssert( DebugRenderGeoCount <= mStaticGeos.mUseSize );
@@ -1786,7 +1835,14 @@ void WorldScene::Render(  unsigned int viewIndex )
 //////////////////////////////////////////////////////////////////////////
             pCam = (tPointCamera*)GetSuperCamManager()->GetSCC(0)->GetCamera();
 BEGIN_PROFILE("cam viz")
-            if( mRenderAll )    mStaticTreeWalker.OrTreeVis( msVisible0 );
+            // Round 65: inside a loaded interior visit every spatial
+            // node (exterior dynamic zones are dumped/suppressed, so
+            // the resident set is the interior plus resident props;
+            // GL clips what is off-screen).  The camera-sphere node
+            // walk is what dropped the course while root backdrop/
+            // disc kept rendering.
+            if( mRenderAll || ( GetInteriorManager() && GetInteriorManager()->IsInsideLoadedInterior() ) )
+                                mStaticTreeWalker.OrTreeVis( msVisible0 );
             else                MarkCameraVisible( pCam, msVisible0 );
 
 END_PROFILE("cam viz")

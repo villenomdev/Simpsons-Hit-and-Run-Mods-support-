@@ -113,6 +113,10 @@ public:
    };
 
    void SetRenderAll(bool iRenderAll){ mRenderAll = iRenderAll; }
+   // Round 65: exterior FAR_PLANE volumes overlapping a mod
+   // interior must not shrink the interior draw distance.
+   void ResetDrawDist(){ mDrawDist = 200.0f; }
+   float GetDrawDist(){ return mDrawDist; }
 
    void HandleEvent( EventEnum id, void* pEventData );
 
