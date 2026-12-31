@@ -1635,9 +1635,21 @@ void InteriorManager::Update( unsigned int elapsedTime )
     // root on Thaw).  Put the player back at the entry and cut
     // the camera.  The window is short so legitimately walking
     // deep into a large mod interior is never fought.
-    if( mEntryAssertMs > 0 )
+    // Round 69: the re-assert also stays armed past the window
+    // for the specific signature of an exterior restore: far
+    // from the entry AND back near the exterior exit point
+    // while still INSIDE.  Walking deep into a large interior
+    // never matches that, and a legitimate exit runs in EXIT
+    // state, which the guard below excludes.  Without this,
+    // a restore repeating every 2 s (exterior death volume,
+    // round 69) stranded the player in the limbo as soon as
+    // the 5 s window expired.
+    if( mIn && mInteriorLoaded && mState == INSIDE && !mEntryRequested )
     {
-        mEntryAssertMs = ( elapsedTime >= mEntryAssertMs ) ? 0 : mEntryAssertMs - elapsedTime;
+        if( mEntryAssertMs > 0 )
+        {
+            mEntryAssertMs = ( elapsedTime >= mEntryAssertMs ) ? 0 : mEntryAssertMs - elapsedTime;
+        }
         // Round 67: never fight the entry transition itself.
         // In build 163 this guard ran while the iris was still
         // closed and RelocateAndReset() cleared the action
@@ -1655,7 +1667,11 @@ void InteriorManager::Update( unsigned int elapsedTime )
                 pCharacter->GetPosition( pos );
                 rmt::Vector delta;
                 delta.Sub( pos, mEntryPos );
-                if( delta.MagnitudeSqr() > 50.0f * 50.0f )
+                rmt::Vector exitDelta;
+                exitDelta.Sub( pos, mExitPos );
+                bool farFromEntry = delta.MagnitudeSqr() > 50.0f * 50.0f;
+                bool nearExteriorExit = exitDelta.MagnitudeSqr() < 10.0f * 10.0f;
+                if( farFromEntry && ( mEntryAssertMs > 0 || nearExteriorExit ) )
                 {
                     // Round 67: gentle snap only.  RelocateAndReset
                     // clears the action controller and resets
