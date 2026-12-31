@@ -786,6 +786,24 @@ SelectableDialog* DialogList::FindDialogForEvent( EventEnum id,
              || id == EVENT_IN_GAMEPLAY_CONVERSATION
              || id == EVENT_TUTORIAL_DIALOG_PLAY ) )
     {
+        // Scripted conversation may live outside current mission list
+        // (bonus intro in BONUS list while Sunday-drive current).
+        // Character-matched scan of every list first, otherwise a
+        // vanilla same-name conversation in a lower mission list
+        // wins name-only fallback (Carl voice for Toad).
+        for( int l = 0; dialogMatch == NULL && l < GameplayManager::MAX_LEVELS; ++l )
+            for( int m = 0; dialogMatch == NULL && m <= GameplayManager::MAX_MISSIONS; ++m )
+                dialogMatch = ( character1 == NULL )
+                    ? searchDialogList( id, charUID1, charUID2, m_missionLists[l][m], convKey, isVillain )
+                    : searchDialogList( id, character1, character2, m_missionLists[l][m], convKey, isVillain );
+        if( dialogMatch != NULL )
+            GameLog_Recordf( "Dialog", "Conversation key %u matched by name+characters outside current mission list (level %d mission %d)", convKey, level + 1, mission );
+    }
+    if( dialogMatch == NULL && convKey != 0
+        && ( id == EVENT_CONVERSATION_INIT_DIALOG
+             || id == EVENT_IN_GAMEPLAY_CONVERSATION
+             || id == EVENT_TUTORIAL_DIALOG_PLAY ) )
+    {
         // The script explicitly named this conversation
         // (SetDialogueInfo / bonus / completion / countdown / shop /
         // interior dialog).  If the participant-character match failed
