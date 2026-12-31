@@ -1722,6 +1722,9 @@ void InteriorManager::HandleEvent( EventEnum id, void* pEventData )
                 {
                     GetRenderManager()->mpLayer(RenderEnums::LevelSlot)->Freeze();
                     mEntryRequested = true;
+                    mEntryTeleported = false;
+                    GameLog_Recordf( "Interior", "Iris closed, entry requested (loaded=%d in=%d section=%u)",
+                        mInteriorLoaded ? 1 : 0, mIn ? 1 : 0, (unsigned)mSection );
                     mLoadedGags = false;
                 }
                 break;
@@ -2288,6 +2291,7 @@ void InteriorManager::LoadLevelGags(const rmt::Vector& startPos, bool initial)
 InteriorManager::InteriorManager()
 :
 mEntryRequested( false ),
+mEntryTeleported( false ),
 mInteriorLoaded( false ),
 mLoadedInteriorUID( 0 ),
 mCurrentInteriorUID( 0 ),
@@ -2428,8 +2432,22 @@ void InteriorManager::SetupLightsAndAnims()
 //==============================================================================
 void InteriorManager::AttemptEntry()
 {
-    if( mEntryRequested && mInteriorLoaded && !mIn)
+    // If the interior zones were already resident, EVENT_INTERIOR_LOADED
+    // may never fire and mInteriorLoaded stays false, leaving the player
+    // outside forever.  The entry-end locator being findable proves the
+    // interior data is here, so treat that as loaded.
+    if( mEntryRequested && !mEntryTeleported && !mInteriorLoaded )
     {
+        DirectionalLocator* pProbe = p3d::find<DirectionalLocator>( "InteriorEntryEnd" );
+        if( pProbe != NULL )
+        {
+            GameLog_Recordf( "Interior", "Entry-end locator resident but interior not flagged loaded; treating as loaded" );
+            mInteriorLoaded = true;
+        }
+    }
+    if( mEntryRequested && mInteriorLoaded && !mEntryTeleported)
+    {
+        mEntryTeleported = true;
         SwitchToInterior();
 
         //----------------------------------------------------------------------
@@ -2446,7 +2464,19 @@ void InteriorManager::AttemptEntry()
         // Find the end locator.
         //
         DirectionalLocator* pEndLoc = p3d::find<DirectionalLocator>( "InteriorEntryEnd" );
-        rAssert( pEndLoc != 0 );
+        if( pEndLoc == NULL )
+        {
+            p3d::inventory->SetCurrentSectionOnly(false);
+            pEndLoc = p3d::find<DirectionalLocator>( "InteriorEntryEnd" );
+            p3d::inventory->SetCurrentSectionOnly(true);
+        }
+        if( pEndLoc == NULL )
+        {
+            GameLog_Recordf( "Interior", "InteriorEntryEnd locator not found, cannot teleport" );
+            p3d::inventory->SetCurrentSectionOnly(false);
+            p3d::inventory->PopSection();
+            return;
+        }
 
         p3d::inventory->SetCurrentSectionOnly(false);
         p3d::inventory->PopSection();

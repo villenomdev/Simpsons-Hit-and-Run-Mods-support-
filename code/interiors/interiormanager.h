@@ -204,6 +204,7 @@ private:
 
         State mState;
         bool mEntryRequested;
+        bool mEntryTeleported;
         bool mInteriorLoaded;
         bool mLoadedGags;
         tUID mLoadedInteriorUID;
