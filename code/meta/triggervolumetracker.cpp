@@ -55,6 +55,7 @@
 #include <camera/supercammanager.h>
 #include <camera/supercamcentral.h>
 #include <camera/supercam.h>
+#include <camera/animatedcam.h>
 
 #include <simcommon/simstate.hpp>
 #include <simcommon/simstatearticulated.hpp>
@@ -337,7 +338,23 @@ BEGIN_PROFILE("Trigger Tracker");
         // get the player's location and bounding sphere radius
         GetAvatarManager()->GetAvatarForPlayer( i )->GetPosition( center );
 
-        CheckForActiveVolumes( i, center, radius );
+        // SetObjUseCameraPosition (race intro cameras): stream dynamic
+        // zones around the animated camera as well as the player, or the
+        // flyover crosses unloaded zones and shows limbo at the end.
+        rmt::Vector cameraCenter;
+        rmt::Vector* pCameraCenter = NULL;
+        if ( i == 0 && AnimatedCam::UseCameraPosition() )
+        {
+            SuperCamCentral* scc = GetSuperCamManager() ? GetSuperCamManager()->GetSCC( 0 ) : NULL;
+            SuperCam* activeCam = scc ? scc->GetActiveSuperCam() : NULL;
+            if ( activeCam != NULL && activeCam->GetType() == SuperCam::ANIMATED_CAM )
+            {
+                activeCam->GetPosition( &cameraCenter );
+                pCameraCenter = &cameraCenter;
+            }
+        }
+
+        CheckForActiveVolumes( i, center, radius, pCameraCenter );
     }
 
     VehicleCentral* vc = GetVehicleCentral();
@@ -945,7 +962,7 @@ void TriggerVolumeTracker::AddActive( int playerID, TriggerVolume* triggerVolume
 // Return:      void 
 //
 //=============================================================================
-void TriggerVolumeTracker::CheckForActiveVolumes( int playerID, rmt::Vector& center, float radius )
+void TriggerVolumeTracker::CheckForActiveVolumes( int playerID, rmt::Vector& center, float radius, rmt::Vector* cameraCenter )
 {
     unsigned int time = radTimeGetMilliseconds();
     unsigned int i;
@@ -1074,9 +1091,19 @@ void TriggerVolumeTracker::CheckForActiveVolumes( int playerID, rmt::Vector& cen
         rmt::Vector dist;
         dist.Sub(sphere.centre, center);
 
-        if(dist.MagnitudeSqr() < ((radius + sphere.radius) * (radius + sphere.radius)))
+        bool nearPlayer = dist.MagnitudeSqr() < ((radius + sphere.radius) * (radius + sphere.radius));
+        bool nearCamera = false;
+        if ( !nearPlayer && cameraCenter != NULL && mTriggerVolumes[ i ]->GetLocator() != NULL &&
+             mTriggerVolumes[ i ]->GetLocator()->GetDataType() == LocatorType::DYNAMIC_ZONE )
         {
-            TestVolume( mTriggerVolumes[ i ], center, radius, localID, time );
+            rmt::Vector camDist;
+            camDist.Sub( sphere.centre, *cameraCenter );
+            float camRadius = 1.0f;
+            nearCamera = camDist.MagnitudeSqr() < ((camRadius + sphere.radius) * (camRadius + sphere.radius));
+        }
+        if( nearPlayer || nearCamera )
+        {
+            TestVolume( mTriggerVolumes[ i ], nearPlayer ? center : *cameraCenter, nearPlayer ? radius : 1.0f, localID, time );
         }
     }
 //END_PROFILE( "Added Triggers" );

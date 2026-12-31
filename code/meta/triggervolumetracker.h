@@ -108,7 +108,7 @@ class TriggerVolumeTracker : public EventListener
 
         void AddActive( int playerID, TriggerVolume* triggerVolume );
         void RemoveActive( int playerID, int index );
-        void CheckForActiveVolumes( int playerID, rmt::Vector& center, float radius );
+        void CheckForActiveVolumes( int playerID, rmt::Vector& center, float radius, rmt::Vector* cameraCenter = NULL );
         void AddAIActive( int playerID, TriggerVolume* triggerVolume );
         void RemoveAIActive( int playerID, int index );
 
