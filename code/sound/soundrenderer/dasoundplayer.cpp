@@ -1026,7 +1026,20 @@ unsigned int daSoundClipStreamPlayer::GetPlaybackTimeInSamples( void )
 //-----------------------------------------------------------------------------
         
 void daSoundClipStreamPlayer::Play( void )
-{    
+{
+    // Round 59: a queued line whose file never loaded is failed and
+    // UnCapture()d by the round-58 cue recovery, which clears
+    // m_pAllocatedResource.  The dialog layer still calls Play() when
+    // the player accepts, and dereferencing the null allocated
+    // resource crashed the game (fault 0x18, bonus mission accept).
+    // Playing an uncaptured player is a no-op, logged.
+    if ( m_pAllocatedResource == NULL || !IsCaptured( ) )
+    {
+        GameLog_Recordf( "Sound",
+            "[Sound] Play on uncaptured player ignored state=%d type=%d",
+            static_cast<int>( m_State ), static_cast<int>( m_Type ) );
+        return;
+    }
     daSoundFileInstance* pFileInstance = m_pAllocatedResource->GetFileInstance( m_AllocResInstanceID );
     rAssert( pFileInstance != NULL );
     
