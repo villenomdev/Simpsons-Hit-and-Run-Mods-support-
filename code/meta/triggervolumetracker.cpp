@@ -1359,9 +1359,29 @@ void TriggerVolumeTracker::TestVolume( TriggerVolume* vol,
                 // exterior and must not fire; a death volume
                 // authored for the interior respawns nearby and
                 // still works.
+                // Round 76: same guard for a stage-teleport custom
+                // area that is NOT an interior (Whomp's Fortress
+                // sits above Springfield).  Round 75 only
+                // redirected the respawn, so the exterior volume
+                // still fired every 2 s: death wash flash and
+                // gameplay pause each time, exactly like the Toad
+                // pipe before round 69.  Suppress the trigger
+                // itself; a death volume authored for the custom
+                // area respawns near the anchor and still works.
+                bool inCustomArea = false;
+                if ( playerID < MAX_PLAYERS && GetGameplayManager() )
+                {
+                    rmt::Vector anchor; float anchorRot = 0.0f;
+                    if ( GetGameplayManager()->GetStageTeleportAnchor( anchor, anchorRot ) )
+                    {
+                        rmt::Vector toAnchor; toAnchor.Sub( center, anchor );
+                        inCustomArea = toAnchor.MagnitudeSqr() < 250.0f * 250.0f;
+                    }
+                }
                 if ( playerID < MAX_PLAYERS &&
-                     GetInteriorManager() &&
-                     GetInteriorManager()->IsInsideLoadedInterior() )
+                     ( inCustomArea ||
+                       ( GetInteriorManager() &&
+                         GetInteriorManager()->IsInsideLoadedInterior() ) ) )
                 {
                     rmt::Vector respawnPos;
                     evtLoc->GetLocation( &respawnPos );
@@ -1374,7 +1394,7 @@ void TriggerVolumeTracker::TestVolume( TriggerVolume* vol,
                         {
                             sLastIgnoredDeathVol = vol;
                             GameLog_Recordf( "Interior",
-                                "Exterior death volume '%s' ignored inside interior (player=(%.1f,%.1f,%.1f) respawn=(%.1f,%.1f,%.1f))",
+                                "Exterior death volume '%s' ignored in custom area/interior (player=(%.1f,%.1f,%.1f) respawn=(%.1f,%.1f,%.1f))",
                                 loc->GetName(),
                                 center.x, center.y, center.z,
                                 respawnPos.x, respawnPos.y, respawnPos.z );
