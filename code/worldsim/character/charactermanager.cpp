@@ -46,6 +46,8 @@
 //
 #include <mission/gameplaymanager.h>
 #include <constants/maxplayers.h>
+#include <interiors/interiormanager.h>
+#include <debug/gamelog.h>
 
 #include <stdlib.h>
 #include <debug/profiler.h>
@@ -1957,6 +1959,32 @@ void CharacterManager::HandleEvent( EventEnum id, void* pEventData )
                     rmt::Vector facing = mat.Row(2);
                     rmt::Vector pos;
                     pLocator->GetLocation( &pos );
+
+                    // Round 69: belt and braces for the trigger
+                    // tracker guard.  An exterior death volume
+                    // overlapping a mod interior built over
+                    // exterior coordinates must not respawn the
+                    // player outside that interior; a death
+                    // volume authored for the interior respawns
+                    // nearby and still works.
+                    if ( GetInteriorManager() &&
+                         GetInteriorManager()->IsInsideLoadedInterior() )
+                    {
+                        rmt::Vector playerPos;
+                        pCharacter->GetPosition( playerPos );
+                        rmt::Vector delta;
+                        delta.Sub( pos, playerPos );
+                        if ( delta.MagnitudeSqr() > 50.0f * 50.0f )
+                        {
+                            GameLog_Recordf( "Interior",
+                                "Death respawn ignored inside interior (player=(%.1f,%.1f,%.1f) respawn=(%.1f,%.1f,%.1f))",
+                                playerPos.x, playerPos.y, playerPos.z,
+                                pos.x, pos.y, pos.z );
+                            break;
+                        }
+                    }
+                    GameLog_Recordf( "Interior",
+                        "Death respawn to (%.1f,%.1f,%.1f)", pos.x, pos.y, pos.z );
                     
                     float fDesiredDir = choreo::GetWorldAngle( facing.x, facing.z );           
                     pCharacter->RelocateAndReset( pos, fDesiredDir, true, false );
