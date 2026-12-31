@@ -37,6 +37,7 @@
 #include <worldsim/traffic/trafficmanager.h>
 #include <worldsim/vehiclecentral.h>
 #include <debug/gamelog.h>
+#include <interiors/interiormanager.h>
 
 
 //MS11 Hack
@@ -517,7 +518,18 @@ void DialogueObjective::ResetCharacterPositions()
     {
         if ( mChar1Pos && mDialogEventData.char1 && !mDontReset )
         {
-            mDialogEventData.char1->RelocateAndReset( mChar1OldPos, mChar1Rotation );
+            // Round 66: same guard as BonusMissionInfo - never
+            // restore the player out of a pending/loaded
+            // interior after the entry teleport.
+            if( GetInteriorManager() && GetInteriorManager()->IsInsideLoadedInterior() )
+            {
+                GameLog_Recordf( "Interior",
+                    "Dialogue position restore ignored while inside interior" );
+            }
+            else
+            {
+                mDialogEventData.char1->RelocateAndReset( mChar1OldPos, mChar1Rotation );
+            }
         }
     }
 
