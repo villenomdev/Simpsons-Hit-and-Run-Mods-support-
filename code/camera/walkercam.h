@@ -58,8 +58,9 @@ public:
     void LoadSettings( unsigned char* settings ); 
 
     //These are for favourable support of this command
-    void SetTarget( ISuperCamTarget* target ); 
+    void SetTarget( ISuperCamTarget* target );
     void AddTarget( ISuperCamTarget* target );
+    virtual void DoCameraCut();
 
     unsigned int GetNumTargets() const;
 

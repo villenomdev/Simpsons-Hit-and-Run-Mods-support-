@@ -410,6 +410,57 @@ void WalkerCam::UpdateForPhysics( unsigned int milliseconds )
 }
 
 //=============================================================================
+// WalkerCam::DoCameraCut
+//=============================================================================
+// Description: Round 68: WalkerCam never overrode DoCameraCut, so the
+//              inherited no-op left mTargetPos/mPosition lagging from
+//              the old location after a long teleport (mod interior
+//              at the origin, entrance ~225 m away): the player was
+//              inside but the camera stayed in Springfield.  Snap
+//              target and camera to the target's current position.
+//=============================================================================
+void WalkerCam::DoCameraCut()
+{
+    if( mTarget == NULL )
+    {
+        return;
+    }
+    SetFlag( (Flag)CUT, true );
+
+    rmt::Vector targetPos;
+    GetTargetPosition( &targetPos );
+    mTargetPos = targetPos;
+    mTargetPosDelta.Set( 0.0f, 0.0f, 0.0f );
+    mDesiredPositionDelta.Set( 0.0f, 0.0f, 0.0f );
+    mMagnitudeDelta = 0.0f;
+    mElevationDelta = 0.0f;
+    mFOVDelta = 0.0f;
+    mNumCollisions = 0;
+    mGroundOffset.Set( 0.0f, 0.0f, 0.0f );
+    mIsAirborn = false;
+
+    if( mMagnitude < mData.GetMinMagnitude() || mMagnitude > mData.GetMaxMagnitude() )
+    {
+        mMagnitude = mData.GetMaxMagnitude();
+    }
+    rmt::Vector heading;
+    mTarget->GetHeading( &heading );
+    heading.y = 0.0f;
+    if( !heading.NormalizeSafe() )
+    {
+        heading.Set( 0.0f, 0.0f, 1.0f );
+    }
+    mPosition = targetPos;
+    mPosition.Sub( heading * mMagnitude );
+    mPosition.y = targetPos.y + mData.GetElevation();
+    mOldPos = mPosition;
+    mOldMagnitude = mMagnitude;
+    mCameraHeight = mPosition.y;
+
+    SetCameraValues( 0, mPosition, mTargetPos );
+}
+
+//=============================================================================
 // WalkerCam::LoadSettings
 //=============================================================================
 // Description: Comment
