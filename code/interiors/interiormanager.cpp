@@ -2383,6 +2383,7 @@ void InteriorManager::SwitchToInterior()
         pWorldRenderLayer->SetMirror(true, &mirrorMatrix);
     }
 
+    GetRenderManager()->ClearOcclusionMarks();
     SetupLightsAndAnims();
 
     mIn = true;
@@ -2430,6 +2431,16 @@ void InteriorManager::SetupLightsAndAnims()
     }
 
     tRefCounted::Assign(mInteriorAnimations, p3d::find<tFrameController>("MasterController"));
+    if( !mInteriorAnimations )
+    {
+        // Mod interior section naming may differ from the ZEL section;
+        // without the master controller, animated interior geometry
+        // stays frozen at its initial (often invisible) frame.
+        p3d::inventory->SetCurrentSectionOnly(false);
+        tRefCounted::Assign(mInteriorAnimations, p3d::find<tFrameController>("MasterController"));
+    }
+    GameLog_Recordf( "Interior", "SetupLightsAndAnims section=%u lightGroup=%d masterController=%d",
+        (unsigned)mSection, pLightGroup ? 1 : 0, mInteriorAnimations ? 1 : 0 );
     p3d::inventory->SetCurrentSectionOnly(false);
 
     if(mInteriorAnimations)
@@ -2587,6 +2598,31 @@ void InteriorManager::SwitchToExterior()
     GetSuperCamManager()->GetSCC( 0 )->SetIsInitialCamera(true);
 
     GetEventManager()->TriggerEvent(EVENT_INTERIOR_SWITCH, 0);
+}
+
+void InteriorManager::ForceExteriorReset()
+{
+    if( !mIn && !mEntryRequested && mState == NONE )
+    {
+        return;
+    }
+    GameLog_Recordf( "Interior",
+        "ForceExteriorReset on mission end (in=%d entry=%d state=%d loaded=%d)",
+        mIn ? 1 : 0, mEntryRequested ? 1 : 0, (int)mState,
+        mInteriorLoaded ? 1 : 0 );
+    mEntryRequested = false;
+    mEntryTeleported = false;
+    mState = NONE;
+    // SwitchToExterior early-outs when !mIn; force the flag so lights,
+    // gags, mirror and the interior-switch event all reset.
+    bool wasIn = mIn;
+    mIn = true;
+    SwitchToExterior();
+    (void)wasIn;
+    mCurrentInteriorUID = 0;
+    GetRenderManager()->ClearOcclusionMarks();
+    GetRenderManager()->mpLayer(RenderEnums::LevelSlot)->Thaw();
+    LoadGagNIS(0);
 }
 
 void InteriorManager::ExitInterior()

@@ -62,6 +62,10 @@ class InteriorManager : public EventListener
         void LoadLevelGags(const rmt::Vector& startPos, bool initial = false);
 
         void UnloadGagSounds();
+        // Mission ended (abort/complete) while inside an interior:
+        // clear interior state so exterior zone volumes stream again
+        // instead of being ignored forever (round 63 trap).
+        void ForceExteriorReset();
 
         // start an entry (callled from EnterInterior button handler)
         void Enter(InteriorEntranceLocator* entry, Character* character, Sequencer* seq);
