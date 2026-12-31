@@ -1628,6 +1628,39 @@ void InteriorManager::Update( unsigned int elapsedTime )
 
     AttemptEntry();
 
+    // Round 66: for a few seconds after the entry teleport, if
+    // the player ends up far from the entry point while still
+    // flagged inside a loaded interior, something restored the
+    // exterior position (conversation-done restore, stale loco
+    // root on Thaw).  Put the player back at the entry and cut
+    // the camera.  The window is short so legitimately walking
+    // deep into a large mod interior is never fought.
+    if( mEntryAssertMs > 0 )
+    {
+        mEntryAssertMs = ( elapsedTime >= mEntryAssertMs ) ? 0 : mEntryAssertMs - elapsedTime;
+        if( mIn && mInteriorLoaded && mState != EXIT )
+        {
+            Character* pCharacter = GetCharacterManager()->GetCharacter( PLAYER_ONE );
+            if( pCharacter )
+            {
+                rmt::Vector pos;
+                pCharacter->GetPosition( pos );
+                rmt::Vector delta;
+                delta.Sub( pos, mEntryPos );
+                if( delta.MagnitudeSqr() > 50.0f * 50.0f )
+                {
+                    GameLog_Recordf( "Interior",
+                        "Player snapped back outside interior entry: pos=(%.1f,%.1f,%.1f) entry=(%.1f,%.1f,%.1f), restoring entry",
+                        pos.x, pos.y, pos.z,
+                        mEntryPos.x, mEntryPos.y, mEntryPos.z );
+                    pCharacter->RelocateAndReset( mEntryPos, mEntryFacing );
+                    GetSuperCamManager()->GetSCC( 0 )->DoCameraCut();
+                    GetSuperCamManager()->GetSCC( 0 )->Update( 16 );
+                }
+            }
+        }
+    }
+
     mCollectionEffect->Update(elapsedTime);
 }
 
@@ -2308,6 +2341,8 @@ mLoadedInteriorUID( 0 ),
 mCurrentInteriorUID( 0 ),
 mCollectionEffect(0),
 mIn (false),
+mEntryFacing( 0.0f ),
+mEntryAssertMs( 0 ),
 mBindingCount( 0 ),
 mGagCount(0),
 mBuildingGag(false),
@@ -2563,6 +2598,12 @@ void InteriorManager::AttemptEntry()
 
         GameLog_Recordf( "Interior", "Teleporting player to interior entry (%.1f, %.1f, %.1f) section=%u",
             standPosition.x, standPosition.y, standPosition.z, (unsigned)mSection );
+        // Round 66: remember the entry point and watch it for a
+        // few seconds (see Update): a late position restore can
+        // undo this teleport before the iris opens.
+        mEntryPos = standPosition;
+        mEntryFacing = facingDir;
+        mEntryAssertMs = 5000;
         pCharacter->RelocateAndReset(standPosition, facingDir);
     }
 
@@ -2661,6 +2702,7 @@ void InteriorManager::ForceExteriorReset()
         mInteriorLoaded ? 1 : 0 );
     mEntryRequested = false;
     mEntryTeleported = false;
+    mEntryAssertMs = 0;
     mState = NONE;
     // SwitchToExterior early-outs when !mIn; force the flag so lights,
     // gags, mirror and the interior-switch event all reset.

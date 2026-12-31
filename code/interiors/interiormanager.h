@@ -227,6 +227,18 @@ private:
         rmt::Vector mExitPos;
         float mExitFacing;
 
+        // Round 66: entry stand position/facing and a short
+        // re-assert window after the entry teleport.  A late
+        // conversation-done position restore (or a stale loco
+        // root) can snap the player back to exterior dialogue
+        // coordinates within a second of the teleport, leaving
+        // the interior course behind the camera (build 162:
+        // teleport to (-0.1,0,-0.6), camera at (133,6.7,-178)
+        // one second later, only sky/disc/player visible).
+        rmt::Vector mEntryPos;
+        float mEntryFacing;
+        unsigned int mEntryAssertMs;
+
         void GetExitPos();
 
         static const int MAX_BINDINGS = 256;
