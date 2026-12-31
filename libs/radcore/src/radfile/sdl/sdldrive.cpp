@@ -46,6 +46,8 @@
 #include <SDL_system.h>
 #include <dirent.h>
 #include <vector>
+#include <unordered_set>
+#include <cctype>
 #include <strings.h>
 #include <fnmatch.h>
 #include <fstream>
@@ -1570,6 +1572,173 @@ bool radSdlDriveFindModFileForSlot( int slot, const char* rawFileName, char* out
     if( s_SafeFrontend && IsSafeFrontendAsset( cleanName ) ) return false;
     std::vector<std::string> visited;
     return FindModFileInSlots( cleanName, slot, slot, visited, outPath, outSize );
+}
+
+
+// ---------------------------------------------------------------------
+// Indexed conversation-file existence (round 62).
+//
+// Sound lockdown asks, for EVERY vanilla conversations\*.rsd in
+// dialog.spt (thousands), whether a mod replaces it by path.  The
+// round-61 probe called radSdlDriveFindModFile per file; that lookup
+// stats and, on miss, case-insensitively rescans each directory
+// component (CustomFiles, then the conversations folder itself) for
+// .rsd/.ogg/.wav, both slots, legacy dir and quirk paths -- O(n^2)
+// readdir on emulated storage, so boot sat on the copyright screen.
+// Instead scan each mod's conversations folders ONCE into a set of
+// lower-cased base paths (extension stripped, so .ogg/.wav
+// replacements count like CheckModCandidateWithAudio) and answer
+// each lockdown query in O(1).  Rebuilt when the active pair changes.
+static std::unordered_set<std::string> s_ConversationIndex[2];
+static std::string s_ConversationIndexSignature;
+
+static std::string LowerPath( std::string v )
+{
+    for( size_t i = 0; i < v.size(); ++i )
+        v[i] = (char)tolower( (unsigned char)v[i] );
+    return v;
+}
+
+static std::string StripAudioExt( const std::string& v )
+{
+    size_t dot = v.rfind( '.' );
+    if( dot != std::string::npos )
+    {
+        std::string ext = LowerPath( v.substr( dot ) );
+        if( ext == ".rsd" || ext == ".ogg" || ext == ".wav" )
+            return v.substr( 0, dot );
+    }
+    return v;
+}
+
+// All actual paths under base matching rel (case-insensitive per
+// component; case-colliding siblings both returned).
+static void FindSubdirsCI( const std::string& base, const std::string& rel,
+                           std::vector<std::string>& out )
+{
+    if( rel.empty() )
+    {
+        struct stat st;
+        if( stat( base.c_str(), &st ) == 0 && S_ISDIR( st.st_mode ) )
+            out.push_back( base );
+        return;
+    }
+    size_t slash = rel.find( '/' );
+    std::string part = ( slash == std::string::npos ) ? rel : rel.substr( 0, slash );
+    std::string rest = ( slash == std::string::npos ) ? "" : rel.substr( slash + 1 );
+    DIR* dir = opendir( base.c_str() );
+    if( dir == NULL ) return;
+    struct dirent* ent;
+    while( ( ent = readdir( dir ) ) != NULL )
+    {
+        if( ent->d_name[0] == '.' ) continue;
+        if( strcasecmp( ent->d_name, part.c_str() ) != 0 ) continue;
+        std::string cand = base + "/" + ent->d_name;
+        struct stat st;
+        if( stat( cand.c_str(), &st ) == 0 && S_ISDIR( st.st_mode ) )
+            FindSubdirsCI( cand, rest, out );
+    }
+    closedir( dir );
+}
+
+static void CollectConversationFiles( const std::string& dir, const std::string& relPrefix,
+                                      int depth, std::unordered_set<std::string>& out )
+{
+    if( depth > 4 || out.size() > 200000 ) return;
+    DIR* d = opendir( dir.c_str() );
+    if( d == NULL ) return;
+    struct dirent* ent;
+    while( ( ent = readdir( d ) ) != NULL )
+    {
+        if( ent->d_name[0] == '.' ) continue;
+        std::string full = dir + "/" + ent->d_name;
+        std::string rel = relPrefix + "/" + ent->d_name;
+        struct stat st;
+        if( stat( full.c_str(), &st ) != 0 ) continue;
+        if( S_ISDIR( st.st_mode ) )
+            CollectConversationFiles( full, rel, depth + 1, out );
+        else
+            out.insert( StripAudioExt( LowerPath( rel ) ) );
+    }
+    closedir( d );
+}
+
+static void EnsureConversationIndex()
+{
+    std::string sig = s_ModsDirectory;
+    for( int slot = 0; slot < 2; ++slot )
+    {
+        const char* eff = ModManager::GetInstance().GetEffectiveActiveModDir( slot );
+        sig += "|"; sig += s_ActiveMods[slot];
+        sig += "|"; sig += ( eff != NULL ) ? eff : "";
+    }
+    if( sig == s_ConversationIndexSignature ) return;
+    s_ConversationIndexSignature = sig;
+
+    static const char* kSubs[] = { "CustomFiles", "CustomSounds", "AdditionalFiles", "" };
+    // Quirk prefixes CheckModCandidateWithQuirks also serves
+    // conversations/ from; index them under conversations/.
+    static const char* kPrefixes[] = {
+        "conversations",
+        "scripts/cars/conversations",
+        "scripts/cars/sound/dialog/conversations"
+    };
+    const char* legacyDir = "/storage/emulated/0/simpsons_mods";
+    for( int slot = 0; slot < 2; ++slot )
+    {
+        s_ConversationIndex[slot].clear();
+        if( s_ActiveMods[slot][0] == '\0' ||
+            strcasecmp( s_ActiveMods[slot], "none" ) == 0 ) continue;
+        std::vector<std::string> roots;
+        const char* eff = ModManager::GetInstance().GetEffectiveActiveModDir( slot );
+        if( eff != NULL && eff[0] != '\0' ) roots.push_back( eff );
+        roots.push_back( std::string( s_ModsDirectory ) + "/" + s_ActiveMods[slot] );
+        if( strcmp( s_ModsDirectory, legacyDir ) != 0 )
+            roots.push_back( std::string( legacyDir ) + "/" + s_ActiveMods[slot] );
+        for( size_t r = 0; r < roots.size(); ++r )
+            for( size_t k = 0; k < sizeof(kSubs)/sizeof(kSubs[0]); ++k )
+                for( size_t q = 0; q < sizeof(kPrefixes)/sizeof(kPrefixes[0]); ++q )
+                {
+                    std::string rel = kSubs[k][0] ? std::string(kSubs[k]) + "/" + kPrefixes[q]
+                                                  : std::string(kPrefixes[q]);
+                    std::vector<std::string> dirs;
+                    FindSubdirsCI( roots[r], rel, dirs );
+                    for( size_t i = 0; i < dirs.size(); ++i )
+                        CollectConversationFiles( dirs[i], "conversations", 0,
+                                                  s_ConversationIndex[slot] );
+                }
+    }
+    LOGI("[Mods] Conversation index built: mod1=%u mod2=%u files",
+         (unsigned)s_ConversationIndex[0].size(),
+         (unsigned)s_ConversationIndex[1].size());
+}
+
+bool radSdlDriveModProvidesConversationFile( const char* rawFileName )
+{
+    if( !s_ModsEnabled || rawFileName == NULL || rawFileName[0] == '\0' )
+        return false;
+    EnsureModIniLoaded();
+    std::string clean = LowerPath( NormalizeModPath( rawFileName ) );
+    if( clean.compare( 0, 14, "conversations/" ) != 0 ) return false;
+    EnsureConversationIndex();
+    std::string base = StripAudioExt( clean );
+    for( int slot = 1; slot >= 0; --slot )
+    {
+        if( IsOccludedForLayer( slot, clean.c_str() ) ) continue;
+        if( s_ConversationIndex[slot].count( base ) ) return true;
+        // Redirection (e.g. conversations/*_kan*.rsd -> no.rsd):
+        // provided when the target itself is in a mod layer.
+        std::string redirected;
+        if( CheckPathRedirectionForSlot( slot, clean.c_str(), redirected ) )
+        {
+            std::string tgtBase = StripAudioExt(
+                LowerPath( NormalizeModPath( redirected ) ) );
+            if( s_ConversationIndex[1].count( tgtBase ) ||
+                s_ConversationIndex[0].count( tgtBase ) )
+                return true;
+        }
+    }
+    return false;
 }
 
 static bool CheckFallbackGamePath( const char* rawFileName, char* outPath, size_t outSize )
