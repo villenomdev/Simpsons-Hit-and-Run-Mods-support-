@@ -1655,6 +1655,17 @@ BEGIN_PROFILE( "RenderManager HandleEvent" );
     {
         EventLocator* pLocator = static_cast<EventLocator*>( pEventData );
         rAssert( pLocator );
+        // Round 65: mirror rounds 63/64.  An exterior mood-light
+        // volume overlapping a mod interior (entry at the origin)
+        // must not recolour/darken the interior sun on teleport.
+        if( GetInteriorManager()->IsInsideLoadedInterior() )
+        {
+            GameLog_Recordf( "Interior",
+                "Light-change volume ignored while inside interior (entered=%d data=%u)",
+                pLocator->GetPlayerEntered() ? 1 : 0,
+                (unsigned)pLocator->GetData() );
+            break;
+        }
         tColour lightMod( pLocator->GetData() );
         if ( pLocator->GetPlayerEntered() )
         {
