@@ -52,6 +52,7 @@
 #include <render/RenderManager/RenderLayer.h>
 #include <render/RenderManager/RenderManager.h>
 #include <render/RenderManager/WorldRenderLayer.h>
+#include <render/Culling/WorldScene.h>
 #include <sound/soundmanager.h>
 #include <worldsim/avatar.h>
 #include <worldsim/avatarmanager.h>
@@ -2384,6 +2385,13 @@ void InteriorManager::SwitchToInterior()
     }
 
     GetRenderManager()->ClearOcclusionMarks();
+    // Round 65: exterior mood/draw-distance state must not follow
+    // the player into an interior built over exterior coordinates.
+    GetRenderManager()->ResetMoodLighting( true );
+    if( GetRenderManager()->pWorldScene() )
+    {
+        GetRenderManager()->pWorldScene()->ResetDrawDist();
+    }
     SetupLightsAndAnims();
 
     mIn = true;
@@ -2398,11 +2406,50 @@ void InteriorManager::SetupLightsAndAnims()
     p3d::inventory->PushSection();
     p3d::inventory->SelectSection(mSection);
     p3d::inventory->SetCurrentSectionOnly(true);
-    tLightGroup* pLightGroup = p3d::find<tLightGroup>("InteriorLightGroup");   
+    tLightGroup* pLightGroup = p3d::find<tLightGroup>("InteriorLightGroup");
 
     if( !pLightGroup )
     {
-        pLightGroup = p3d::find<tLightGroup>("LightGroup");   
+        pLightGroup = p3d::find<tLightGroup>("LightGroup");
+    }
+    if( !pLightGroup )
+    {
+        // Round 65: mod section naming may differ from the ZEL
+        // section (same reason MasterController is searched
+        // outside below).  The specific name is safe to search
+        // globally; the generic "LightGroup" is not.
+        p3d::inventory->SetCurrentSectionOnly(false);
+        pLightGroup = p3d::find<tLightGroup>("InteriorLightGroup");
+        p3d::inventory->SetCurrentSectionOnly(true);
+    }
+    int sunFallbackLights = 0;
+    if( !pLightGroup )
+    {
+        // Round 65: no interior light group (l1i04 log:
+        // lightGroup=0).  Previously the view kept whatever lights
+        // were stale.  Explicitly restore the exterior sun so a
+        // mod interior without authored lights is lit like the
+        // level it replaced.
+        p3d::inventory->SetCurrentSectionOnly(false);
+        p3d::inventory->PushSection();
+        p3d::inventory->SelectSection("Default");
+        tLightGroup* sun = p3d::find<tLightGroup>("sun");
+        p3d::inventory->PopSection();
+        p3d::inventory->SetCurrentSectionOnly(true);
+        if( sun )
+        {
+            RenderLayer* rl = GetRenderManager()->mpLayer(RenderEnums::LevelSlot);
+            if( rl && rl->pView( PLAYER_ONE ) )
+            {
+                rl->pView( PLAYER_ONE )->RemoveAllLights();
+                for( int i = 0; i < sun->GetNumLights(); ++i )
+                {
+                    rl->pView( PLAYER_ONE )->AddLight( sun->GetLight( i ) );
+                    ++sunFallbackLights;
+                }
+                rl->pView( PLAYER_ONE )->SetAmbientLight( tColour(16,16,16) );
+            }
+        }
     }
 
     if( pLightGroup )
@@ -2439,8 +2486,10 @@ void InteriorManager::SetupLightsAndAnims()
         p3d::inventory->SetCurrentSectionOnly(false);
         tRefCounted::Assign(mInteriorAnimations, p3d::find<tFrameController>("MasterController"));
     }
-    GameLog_Recordf( "Interior", "SetupLightsAndAnims section=%u lightGroup=%d masterController=%d",
-        (unsigned)mSection, pLightGroup ? 1 : 0, mInteriorAnimations ? 1 : 0 );
+    GameLog_Recordf( "Interior", "SetupLightsAndAnims section=%u lightGroup=%d lights=%d sunFallback=%d masterController=%d",
+        (unsigned)mSection, pLightGroup ? 1 : 0,
+        pLightGroup ? pLightGroup->GetNumLights() : 0,
+        sunFallbackLights, mInteriorAnimations ? 1 : 0 );
     p3d::inventory->SetCurrentSectionOnly(false);
 
     if(mInteriorAnimations)
