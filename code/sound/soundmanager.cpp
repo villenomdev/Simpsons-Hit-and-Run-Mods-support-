@@ -1413,8 +1413,11 @@ void SoundManager::StopForMovie()
     // no-op then left IsStoppedForMovie() false forever.
     if ( m_stoppedForMovie && !m_isMuted )
     {
+        // Round 58: re-issue only the music stop.  PausePlayers() is
+        // not idempotent at the player level (pause counter), and
+        // ResumeAfterMovie() continues only once, so pausing again
+        // here leaked a pause count on every player each re-issue.
         m_musicPlayer->StopForMovie();
-        m_pSoundRenderMgr->GetPlayerManager()->PausePlayers();
     }
     if ( !m_stoppedForMovie )
     {
