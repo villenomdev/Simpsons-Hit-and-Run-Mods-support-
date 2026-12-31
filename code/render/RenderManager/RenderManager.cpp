@@ -1658,10 +1658,27 @@ BEGIN_PROFILE( "RenderManager HandleEvent" );
         // Round 65: mirror rounds 63/64.  An exterior mood-light
         // volume overlapping a mod interior (entry at the origin)
         // must not recolour/darken the interior sun on teleport.
-        if( GetInteriorManager()->IsInsideLoadedInterior() )
+        // Round 76: same for a stage-teleport custom area that
+        // is not an interior (fortress above Springfield): an
+        // exterior mood-light volume overlapping it darkened
+        // the whole area, and the round-71 ambient floor only
+        // ran inside interiors.  Ignore the volume and reset
+        // any mood already applied before the teleport.
+        bool inCustomArea = false;
+        if( GetGameplayManager() )
+        {
+            rmt::Vector anchor; float anchorRot = 0.0f;
+            inCustomArea = GetGameplayManager()->GetStageTeleportAnchor( anchor, anchorRot );
+        }
+        if( inCustomArea )
+        {
+            ResetMoodLighting( true );
+            mMood.mVolumeCount = 0;
+        }
+        if( inCustomArea || GetInteriorManager()->IsInsideLoadedInterior() )
         {
             GameLog_Recordf( "Interior",
-                "Light-change volume ignored while inside interior (entered=%d data=%u)",
+                "Light-change volume ignored in custom area/interior (entered=%d data=%u)",
                 pLocator->GetPlayerEntered() ? 1 : 0,
                 (unsigned)pLocator->GetData() );
             break;
