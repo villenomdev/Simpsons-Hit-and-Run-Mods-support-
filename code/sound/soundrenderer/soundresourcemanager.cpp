@@ -16,6 +16,7 @@
 // Included Files
 //=============================================================================
 
+#include <string.h>
 #include <radobject.hpp>
 #include <raddebug.hpp>
 #include <radkey.hpp>
@@ -41,6 +42,7 @@ static void (*GameLog_Recordf)( const char*, const char*, ... ) = 0;
 // Namespace
 //=============================================================================
 
+extern bool radSdlDriveFindModFile( const char* rawFileName, char* outPath, size_t outSize );
 namespace Sound {
 
 //=============================================================================
@@ -344,6 +346,16 @@ void daSoundResourceManager::SetResourceLockdown( bool lockdown )
 
             pCurrent[ f ].m_Key = ::radMakeCaseInsensitiveKey32( pRd->m_pFileIds[ f ].m_pName );
             pCurrent[ f ].m_FromMod = pRd->m_pFileIds[ f ].m_FromMod;
+            if( !pCurrent[ f ].m_FromMod && pRd->m_pFileIds[ f ].m_pName != NULL
+                && strncmp( pRd->m_pFileIds[ f ].m_pName, "conversations\\", 14 ) == 0 )
+            {
+                // Mod replacement of vanilla dialogue file by path,
+                // not redeclared in mod .spt: keep pathname so drive
+                // serves mod audio instead of vanilla cement by key.
+                char modPath[1024];
+                if( radSdlDriveFindModFile( pRd->m_pFileIds[ f ].m_pName, modPath, sizeof(modPath) ) )
+                    pCurrent[ f ].m_FromMod = true;
+            }
             if( pCurrent[ f ].m_FromMod )
             {
                 // Keep the pathname: mod files are opened by name so the
