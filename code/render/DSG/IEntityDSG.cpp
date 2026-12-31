@@ -57,6 +57,9 @@ bool IEntityDSG::msDeletionsSafe = false;
 //========================================================================
 IEntityDSG::IEntityDSG() :
     mTranslucent(0),
+    mSawOpaqueShader(false),
+    mSawTranslucentShader(false),
+    mTranslucentFromShader(false),
     mpSpatialNode(NULL)
 {
     CLASSTRACKER_CREATE( IEntityDSG );
@@ -101,8 +104,40 @@ tShader* IEntityDSG::Process(tShader* pShader)
     // so these drew in the opaque pass sorted by shader UID:
     // the smoke veil flickered clean/veiled as zones streamed
     // and draw order flipped. Honour the authored shader flag.
-    if(pShader && pShader->mTranslucent)
-        mTranslucent = true;
+    //
+    // Round 55: only when the whole entity is translucent.
+    // Round 46 flipped merged zone entities with a single
+    // translucent prim among opaque ground/buildings (Cops
+    // l2z1: one water quad, 82 opaque prims) into the
+    // translucent pass. There they sort by bounding-sphere
+    // rank against authored translucent overlays (the
+    // tree-shadow sheet), so order flips with the camera;
+    // when the sheet drew first it wrote depth and culled
+    // the ground inside its footprint: a pale white plane
+    // over the park for seconds, then normal. Authored
+    // HasAlpha translucency (loader/subclass set, before or
+    // after Process) is never undone here.
+    if(pShader)
+    {
+        if(pShader->mTranslucent)
+        {
+            mSawTranslucentShader = true;
+            if(!mSawOpaqueShader && !mTranslucent)
+            {
+                mTranslucent = true;
+                mTranslucentFromShader = true;
+            }
+        }
+        else
+        {
+            mSawOpaqueShader = true;
+            if(mTranslucentFromShader)
+            {
+                mTranslucent = false;
+                mTranslucentFromShader = false;
+            }
+        }
+    }
 #ifndef WORLD_BUILDER
     if( mShaderName != "__none__" && 
         mShaderName != pShader->GetNameObject() )

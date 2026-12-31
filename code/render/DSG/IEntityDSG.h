@@ -76,6 +76,16 @@ public:
 
 
    bool  mTranslucent;
+   // Round 55: authored shader translucency (HasTranslucency)
+   // may only move an entity to the translucent pass when every
+   // shader processed for it is translucent. A merged zone with
+   // one translucent prim (e.g. a water quad) among opaque
+   // ground/buildings must stay opaque, or pass order against
+   // authored translucent overlays (tree-shadow sheets) flips
+   // with camera rank and the overlay depth-culls the ground.
+   bool  mSawOpaqueShader;
+   bool  mSawTranslucentShader;
+   bool  mTranslucentFromShader;
    tName mShaderName;
    static bool msDeletionsSafe;
 
