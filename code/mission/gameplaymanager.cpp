@@ -55,6 +55,10 @@
 #include <presentation/gui/ingame/hudevents/hudeventhandler.h>
 
 #include <render/RenderManager/RenderManager.h>
+#include <render/RenderManager/RenderLayer.h>
+#include <p3d/view.hpp>
+#include <p3d/light.hpp>
+#include <p3d/inventory.hpp>
 
 #include <worldsim/character/character.h>
 #include <worldsim/character/charactermanager.h>
@@ -698,6 +702,28 @@ void GameplayManager::PlaceCharacterAtLocator( Character* character,
         sStageTeleportAnchor = pos;
         sStageTeleportRotation = rotation;
         sStageTeleportAnchorValid = true;
+        // Round 76: a custom area reached by stage teleport is
+        // not an interior, so the round-71 ambient floor never
+        // ran there and the fortress stayed dark.  Same scoped
+        // rule: raise the view ambient floor to 160 while in
+        // the custom area only; restored below on return.
+        RenderLayer* rl = GetRenderManager() ? GetRenderManager()->mpLayer( RenderEnums::LevelSlot ) : NULL;
+        if( rl && rl->pView( 0 ) )
+        {
+            tView* view = rl->pView( 0 );
+            tColour amb = view->GetAmbientLight();
+            const int floorLevel = 160;
+            tColour boosted(
+                amb.Red()   < floorLevel ? floorLevel : amb.Red(),
+                amb.Green() < floorLevel ? floorLevel : amb.Green(),
+                amb.Blue()  < floorLevel ? floorLevel : amb.Blue() );
+            view->SetAmbientLight( boosted );
+            GameLog_Recordf( "Interior",
+                "Custom-area ambient boosted (%d,%d,%d) -> (%d,%d,%d)",
+                amb.Red(), amb.Green(), amb.Blue(),
+                boosted.Red(), boosted.Green(), boosted.Blue() );
+        }
+        if( GetRenderManager() ) GetRenderManager()->ResetMoodLighting( true );
     }
     else if( isPlayer && locator != NULL && sStageTeleportAnchorValid )
     {
@@ -709,6 +735,21 @@ void GameplayManager::PlaceCharacterAtLocator( Character* character,
         if( fromAnchor.MagnitudeSqr() > 250.0f * 250.0f )
         {
             sStageTeleportAnchorValid = false;
+            // Round 76: leaving the custom area restores the
+            // authored exterior sun ambient exactly.
+            p3d::inventory->PushSection();
+            p3d::inventory->SelectSection( "Default" );
+            tLightGroup* sun = p3d::find<tLightGroup>( "sun" );
+            p3d::inventory->PopSection();
+            RenderLayer* rl = GetRenderManager() ? GetRenderManager()->mpLayer( RenderEnums::LevelSlot ) : NULL;
+            if( sun && rl && rl->pView( 0 ) )
+            {
+                sun->SetViewLights( rl->pView( 0 ) );
+                tColour amb = rl->pView( 0 )->GetAmbientLight();
+                GameLog_Recordf( "Interior",
+                    "Custom-area exit, exterior sun restored, ambient (%d,%d,%d)",
+                    amb.Red(), amb.Green(), amb.Blue() );
+            }
         }
         else
         {
