@@ -53,6 +53,7 @@ static int                 g_InstanceCount = 0;
 static int                 g_CameraTransitionFlags = 0;
 static bool                g_AllowSkipping = SKIPPING_DEFAULT;
 static bool                g_SurpressNextLetterbox = false;
+static bool                g_UseCameraPosition = false;
 
 const int DEFAULT_TRANSITION_FLAGS = SuperCamCentral::QUICK | SuperCamCentral::FORCE;
 
@@ -145,6 +146,16 @@ AnimatedCam::~AnimatedCam()
 void AnimatedCam::AllowSkipping( const bool skippingAllowed )
 {
     g_AllowSkipping = skippingAllowed;
+}
+
+void AnimatedCam::SetUseCameraPosition( const bool use )
+{
+    g_UseCameraPosition = use;
+}
+
+bool AnimatedCam::UseCameraPosition()
+{
+    return g_UseCameraPosition;
 }
 
 //==============================================================================

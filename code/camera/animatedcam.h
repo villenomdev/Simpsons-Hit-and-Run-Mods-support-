@@ -42,6 +42,8 @@ public:
     void Update( unsigned int milliseconds );
     void              Abort();
     static void       AllowSkipping( const bool skippingAllowed );
+    static void       SetUseCameraPosition( const bool use );
+    static bool       UseCameraPosition();
     static void       CheckPendingCameraSwitch();
     static void       ClearCamera();
     const char* const GetName() const;
