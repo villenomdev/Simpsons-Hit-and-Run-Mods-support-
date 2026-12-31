@@ -1678,11 +1678,10 @@ void InteriorManager::Update( unsigned int elapsedTime )
                     }
                     pCharacter->SetPosition( mEntryPos );
                     pCharacter->SetGroundPoint( mEntryPos );
-                    if( mEntrySnapCount == 1 )
-                    {
-                        GetSuperCamManager()->GetSCC( 0 )->DoCameraCut();
-                        GetSuperCamManager()->GetSCC( 0 )->Update( 16 );
-                    }
+                    // Round 68: cut every snap; WalkerCam now
+                    // actually honours DoCameraCut.
+                    GetSuperCamManager()->GetSCC( 0 )->DoCameraCut();
+                    GetSuperCamManager()->GetSCC( 0 )->Update( 16 );
                 }
             }
         }
@@ -1772,6 +1771,8 @@ void InteriorManager::HandleEvent( EventEnum id, void* pEventData )
                 {
                     mEntryAssertMs = 5000;
                     mEntrySnapCount = 0;
+                    GetSuperCamManager()->GetSCC( 0 )->DoCameraCut();
+                    GetSuperCamManager()->GetSCC( 0 )->Update( 16 );
                 }
             }
 
@@ -2654,6 +2655,11 @@ void InteriorManager::AttemptEntry()
             pCharacter->GetPuppet()->GetEngine()->GetRootBlender()->ClearRootDrivers();
             GameLog_Recordf( "Interior", "Entry teleport: stale root drivers cleared" );
         }
+        // Round 68: cut the camera to the entry now, while the iris
+        // is closed, so it never lags across the map on open.
+        GetSuperCamManager()->GetSCC( 0 )->DoCameraCut();
+        GetSuperCamManager()->GetSCC( 0 )->Update( 16 );
+        GameLog_Recordf( "Interior", "Entry teleport: camera cut to entry" );
     }
 
     if( !mLoadedGags && mEntryRequested && !GetLoadingManager()->IsLoading())
