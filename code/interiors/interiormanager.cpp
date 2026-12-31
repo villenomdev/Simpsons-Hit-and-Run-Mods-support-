@@ -2528,13 +2528,15 @@ void InteriorManager::SetupLightsAndAnims()
             RenderLayer* rl = GetRenderManager()->mpLayer(RenderEnums::LevelSlot);
             if( rl && rl->pView( PLAYER_ONE ) )
             {
-                rl->pView( PLAYER_ONE )->RemoveAllLights();
-                for( int i = 0; i < sun->GetNumLights(); ++i )
-                {
-                    rl->pView( PLAYER_ONE )->AddLight( sun->GetLight( i ) );
-                    ++sunFallbackLights;
-                }
-                rl->pView( PLAYER_ONE )->SetAmbientLight( tColour(16,16,16) );
+                // Round 70: use the authored sun group as-is.
+                // SetViewLights routes its ambient light to the
+                // view ambient colour and the rest to the light
+                // list.  Adding every light manually and then
+                // forcing ambient to (16,16,16) discarded the
+                // authored ambient and left mod interiors far
+                // darker than the same course in the reference.
+                sun->SetViewLights( rl->pView( PLAYER_ONE ) );
+                sunFallbackLights = sun->GetNumLights();
             }
         }
     }
@@ -2551,17 +2553,10 @@ void InteriorManager::SetupLightsAndAnims()
             view = rl->pView(PLAYER_ONE);
         }
         rAssert(view);
-        view->RemoveAllLights();
-            
-        for( int i = 0; i < pLightGroup->GetNumLights(); ++i )
-        {
-            tLight* light = pLightGroup->GetLight( i );
-            rAssert( light != NULL );
-            if( light != NULL )
-            {
-                GetRenderManager()->mpLayer(RenderEnums::LevelSlot)->pView( PLAYER_ONE )->AddLight( light );
-            }
-        }
+        // Round 70: same authored-group handling as the sun
+        // fallback above; an ambient light in the group must
+        // become the view ambient, not a positional light.
+        pLightGroup->SetViewLights( view );
     }
 
     tRefCounted::Assign(mInteriorAnimations, p3d::find<tFrameController>("MasterController"));
