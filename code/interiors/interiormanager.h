@@ -238,6 +238,7 @@ private:
         rmt::Vector mEntryPos;
         float mEntryFacing;
         unsigned int mEntryAssertMs;
+        int mEntrySnapCount;
 
         void GetExitPos();
 

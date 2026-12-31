@@ -1638,7 +1638,15 @@ void InteriorManager::Update( unsigned int elapsedTime )
     if( mEntryAssertMs > 0 )
     {
         mEntryAssertMs = ( elapsedTime >= mEntryAssertMs ) ? 0 : mEntryAssertMs - elapsedTime;
-        if( mIn && mInteriorLoaded && mState != EXIT )
+        // Round 67: never fight the entry transition itself.
+        // In build 163 this guard ran while the iris was still
+        // closed and RelocateAndReset() cleared the action
+        // controller every frame, deleting the queued
+        // Delay+TriggerEvent sequence that opens the iris
+        // (299 snap logs in 5 s, Loading blinking, course
+        // never opened), and ResetDynaloadZones() restarted
+        // streaming each frame.  Only re-assert once INSIDE.
+        if( mIn && mInteriorLoaded && mState == INSIDE && !mEntryRequested )
         {
             Character* pCharacter = GetCharacterManager()->GetCharacter( PLAYER_ONE );
             if( pCharacter )
@@ -1649,13 +1657,32 @@ void InteriorManager::Update( unsigned int elapsedTime )
                 delta.Sub( pos, mEntryPos );
                 if( delta.MagnitudeSqr() > 50.0f * 50.0f )
                 {
-                    GameLog_Recordf( "Interior",
-                        "Player snapped back outside interior entry: pos=(%.1f,%.1f,%.1f) entry=(%.1f,%.1f,%.1f), restoring entry",
-                        pos.x, pos.y, pos.z,
-                        mEntryPos.x, mEntryPos.y, mEntryPos.z );
-                    pCharacter->RelocateAndReset( mEntryPos, mEntryFacing );
-                    GetSuperCamManager()->GetSCC( 0 )->DoCameraCut();
-                    GetSuperCamManager()->GetSCC( 0 )->Update( 16 );
+                    // Round 67: gentle snap only.  RelocateAndReset
+                    // clears the action controller and resets
+                    // dynaload zones, so repeating it per frame
+                    // loops loading; SetPosition just puts the
+                    // puppet/sim back at the entry.
+                    if( mEntrySnapCount < 5 )
+                    {
+                        GameLog_Recordf( "Interior",
+                            "Player snapped back outside interior entry: pos=(%.1f,%.1f,%.1f) entry=(%.1f,%.1f,%.1f), restoring entry (snap %d)",
+                            pos.x, pos.y, pos.z,
+                            mEntryPos.x, mEntryPos.y, mEntryPos.z,
+                            mEntrySnapCount );
+                    }
+                    ++mEntrySnapCount;
+                    if( pCharacter->GetPuppet() && pCharacter->GetPuppet()->GetEngine() &&
+                        pCharacter->GetPuppet()->GetEngine()->GetRootBlender() )
+                    {
+                        pCharacter->GetPuppet()->GetEngine()->GetRootBlender()->ClearRootDrivers();
+                    }
+                    pCharacter->SetPosition( mEntryPos );
+                    pCharacter->SetGroundPoint( mEntryPos );
+                    if( mEntrySnapCount == 1 )
+                    {
+                        GetSuperCamManager()->GetSCC( 0 )->DoCameraCut();
+                        GetSuperCamManager()->GetSCC( 0 )->Update( 16 );
+                    }
                 }
             }
         }
@@ -1739,6 +1766,13 @@ void InteriorManager::HandleEvent( EventEnum id, void* pEventData )
             if(mState == ENTER)
             {
                 mState = INSIDE;
+                // Round 67: start the entry re-assert window now
+                // that the iris is open and the player is inside.
+                if( mIn && mInteriorLoaded )
+                {
+                    mEntryAssertMs = 5000;
+                    mEntrySnapCount = 0;
+                }
             }
 
             if(mState == EXIT)
@@ -2343,6 +2377,7 @@ mCollectionEffect(0),
 mIn (false),
 mEntryFacing( 0.0f ),
 mEntryAssertMs( 0 ),
+mEntrySnapCount( 0 ),
 mBindingCount( 0 ),
 mGagCount(0),
 mBuildingGag(false),
@@ -2603,8 +2638,22 @@ void InteriorManager::AttemptEntry()
         // undo this teleport before the iris opens.
         mEntryPos = standPosition;
         mEntryFacing = facingDir;
-        mEntryAssertMs = 5000;
+        // Round 67: the re-assert window starts when the iris
+        // opens (EVENT_GUI_IRIS_WIPE_OPEN), not here; fighting
+        // the transition cleared the iris-open sequence.
+        mEntryAssertMs = 0;
+        mEntrySnapCount = 0;
         pCharacter->RelocateAndReset(standPosition, facingDir);
+        // Drop stale root drivers captured at exterior dialogue
+        // coordinates; they re-push next Advance and Reset()
+        // from the entry root transform instead of dragging
+        // the puppet back outside every frame.
+        if( pCharacter->GetPuppet() && pCharacter->GetPuppet()->GetEngine() &&
+            pCharacter->GetPuppet()->GetEngine()->GetRootBlender() )
+        {
+            pCharacter->GetPuppet()->GetEngine()->GetRootBlender()->ClearRootDrivers();
+            GameLog_Recordf( "Interior", "Entry teleport: stale root drivers cleared" );
+        }
     }
 
     if( !mLoadedGags && mEntryRequested && !GetLoadingManager()->IsLoading())
