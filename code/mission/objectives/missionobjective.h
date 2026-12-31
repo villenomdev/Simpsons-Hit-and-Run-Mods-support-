@@ -269,6 +269,7 @@ public:
     void SetCameraName( const char* name );
     void SetMulticontName( const char* name );
     void SetCanSkip( bool canSkip ) { mCanSkip = canSkip; }
+    void SetUseCameraPosition( bool use ) { mUseCameraPosition = use; }
     virtual void HandleEvent( EventEnum id, void* pEventData );
 
 protected:
@@ -280,6 +281,7 @@ private:
     char mCameraName[ 64 ];
     char mMulticontName[ 64 ];
     bool mCanSkip;
+    bool mUseCameraPosition;
     bool mListening;
     unsigned int mElapsedMs;
 };

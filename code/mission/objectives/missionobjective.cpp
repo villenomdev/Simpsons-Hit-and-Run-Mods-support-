@@ -1866,6 +1866,7 @@ void TriggerObjective::OnUpdate( unsigned int elapsedTime )
 //=============================================================================
 CameraObjective::CameraObjective() :
     mCanSkip( false ),
+    mUseCameraPosition( false ),
     mListening( false ),
     mElapsedMs( 0 )
 {
@@ -1899,6 +1900,8 @@ void CameraObjective::OnInitialize()
 {
     mElapsedMs = 0;
     AnimatedCam::AllowSkipping( mCanSkip );
+    AnimatedCam::SetUseCameraPosition( mUseCameraPosition );
+    GameLog::Logf( "Camera", "CameraObjective name=%s useCameraPosition=%d", mCameraName, mUseCameraPosition ? 1 : 0 );
     if( mCameraName[ 0 ] != '\0' )
     {
         AnimatedCam::SetCamera( mCameraName );
@@ -1945,6 +1948,7 @@ void CameraObjective::OnFinalize()
         GetEventManager()->RemoveListener( this, EVENT_ANIMATED_CAM_SHUTDOWN );
         mListening = false;
     }
+    AnimatedCam::SetUseCameraPosition( false );
     AnimatedCam::ClearCamera();
 }
 
