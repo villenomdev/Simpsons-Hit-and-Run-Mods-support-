@@ -67,6 +67,13 @@ class InteriorManager : public EventListener
         void Enter(InteriorEntranceLocator* entry, Character* character, Sequencer* seq);
 
         bool IsInside(void) { return mIn || mEntryRequested; }
+        // Inside (or entering) an interior whose zones are actually
+        // resident.  Exterior dynamic-zone volumes must not stream
+        // while this holds: a mod interior built over exterior
+        // coordinates (pipe warp entry at the origin) overlaps those
+        // volumes, and triggering one reloads the exterior zones and
+        // dumps the interior the player is standing in.
+        bool IsInsideLoadedInterior(void) { return mEntryRequested || ( mIn && mInteriorLoaded ); }
         bool IsEntering(void) { return mState == ENTER; }
         bool IsExiting(void) { return mState == EXIT; }
         tUID GetInterior(void) { return mCurrentInteriorUID;}
