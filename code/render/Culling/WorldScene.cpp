@@ -1652,15 +1652,20 @@ END_PROFILE("list construction")
        if ( nowMs - sInteriorDiagLast >= 1000 )
        {
            sInteriorDiagLast = nowMs;
-           rmt::Vector camPos, camTarget;
+           rmt::Vector camPos, camTarget, playerPos( 0.0f, 0.0f, 0.0f );
            ipCam->GetPosition(&camPos);
            ipCam->GetTarget(&camTarget);
+           if( GetAvatarManager() && GetAvatarManager()->GetAvatarForPlayer(0) )
+           {
+               GetAvatarManager()->GetAvatarForPlayer(0)->GetPosition(playerPos);
+           }
            GameLog_Recordf( "Interior",
-               "Render diag nodes=%d geo=%d opaque=%d translucent=%d drawDist=%.1f cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)",
+               "Render diag nodes=%d geo=%d opaque=%d translucent=%d drawDist=%.1f cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f) player=(%.1f,%.1f,%.1f)",
                DebugRenderNodeCount, DebugRenderGeoCount,
                (int)mpZSorts.size(), (int)mpZSortsPass2.size(),
                mDrawDist, camPos.x, camPos.y, camPos.z,
-               camTarget.x, camTarget.y, camTarget.z );
+               camTarget.x, camTarget.y, camTarget.z,
+               playerPos.x, playerPos.y, playerPos.z );
        }
    }
    //Assert: we are not drawing more geometries that we have 
