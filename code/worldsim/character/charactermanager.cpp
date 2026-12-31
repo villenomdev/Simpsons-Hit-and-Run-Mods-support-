@@ -1983,6 +1983,42 @@ void CharacterManager::HandleEvent( EventEnum id, void* pEventData )
                             break;
                         }
                     }
+                    // Round 75: a stage teleport to a mod custom
+                    // area (Whomp's Fortress) overlaps exterior
+                    // death volumes.  Their respawn point is back
+                    // in Springfield, which dumped the custom zone
+                    // ~1 s into the stage, so the transport looked
+                    // like it never happened.  While the player is
+                    // near the stage teleport anchor, a death
+                    // respawn far from both player and anchor
+                    // belongs to the exterior: respawn at the
+                    // stage start instead.  A death volume
+                    // authored for the custom area respawns nearby
+                    // and is untouched.
+                    {
+                        rmt::Vector anchor;
+                        float anchorRot = 0.0f;
+                        if( GetGameplayManager() != NULL &&
+                            GetGameplayManager()->GetStageTeleportAnchor( anchor, anchorRot ) )
+                        {
+                            rmt::Vector playerPos;
+                            pCharacter->GetPosition( playerPos );
+                            rmt::Vector toAnchor, toRespawn;
+                            toAnchor.Sub( anchor, playerPos );
+                            toRespawn.Sub( pos, anchor );
+                            if( toAnchor.MagnitudeSqr() < 250.0f * 250.0f &&
+                                toRespawn.MagnitudeSqr() > 50.0f * 50.0f )
+                            {
+                                GameLog_Recordf( "Interior",
+                                    "Death respawn redirected to stage anchor (player=(%.1f,%.1f,%.1f) exterior=(%.1f,%.1f,%.1f) anchor=(%.1f,%.1f,%.1f))",
+                                    playerPos.x, playerPos.y, playerPos.z,
+                                    pos.x, pos.y, pos.z,
+                                    anchor.x, anchor.y, anchor.z );
+                                pos = anchor;
+                                facing.Set( sinf( anchorRot ), 0.0f, cosf( anchorRot ) );
+                            }
+                        }
+                    }
                     GameLog_Recordf( "Interior",
                         "Death respawn to (%.1f,%.1f,%.1f)", pos.x, pos.y, pos.z );
                     
