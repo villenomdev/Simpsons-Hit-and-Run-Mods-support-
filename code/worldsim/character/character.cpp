@@ -53,6 +53,7 @@
 #include <sound/soundmanager.h>
 
 #include <interiors/interiormanager.h>
+#include <debug/gamelog.h>
 
 // Sim includes.
 //
@@ -2124,13 +2125,39 @@ END_PROFILE("UpdateFootPlant")
 
     if( !mIsNPC &&
         ( state == CharacterAi::LOCO || state == CharacterAi::INSIM )&&
-        ( tmpDir.MagnitudeSqr() > DIFF_SQR_IN_POS_TOO_HIGH_RESET ) )
-    {   
+        ( tmpDir.MagnitudeSqr() > DIFF_SQR_IN_POS_TOO_HIGH_RESET ) &&
+        !GetInteriorManager()->IsInside() &&
+        !GetInteriorManager()->IsEntering() &&
+        !GetInteriorManager()->IsExiting() )
+    {
         //rAssertMsg( false, "Player character got moved REALLY far in one frame... Using last frame pos!\n" );
         mVelocity.Set( 0.0f, 0.0f, 0.0f );
         SetPosition( mLastFramePos );
         mpJumpLocomotion->SetRootPosition( WorldToLocal( mLastFramePos ) );
         this->SetGroundPoint( mLastFramePos );
+    }
+    else if( !mIsNPC &&
+             ( tmpDir.MagnitudeSqr() > DIFF_SQR_IN_POS_TOO_HIGH_RESET ) &&
+             ( GetInteriorManager()->IsInside() ||
+               GetInteriorManager()->IsEntering() ||
+               GetInteriorManager()->IsExiting() ) )
+    {
+        // Round 68: a mod interior need not sit under its entrance
+        // (the pipe course is at the origin, ~225 m from the pipe).
+        // The anti-warp guard above assumed vanilla interiors, which
+        // share the entrance XZ, and kept resetting the player to
+        // the exterior last-frame position every frame after the
+        // entry teleport/snap, so the course never appeared and the
+        // camera stayed in Springfield.  An interior transition is
+        // a legitimate teleport: accept it as the new last frame.
+        GameLog_Recordf( "Interior",
+            "Anti-warp guard accepted interior teleport: from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f)",
+            mLastFramePos.x, mLastFramePos.y, mLastFramePos.z,
+            tmp.x, tmp.y, tmp.z );
+        mVelocity.Set( 0.0f, 0.0f, 0.0f );
+        mLastFramePos = tmp;
+        mpJumpLocomotion->SetRootPosition( WorldToLocal( tmp ) );
+        this->SetGroundPoint( tmp );
     }
     else
     {
