@@ -2807,7 +2807,7 @@ void MissionScriptLoader::AddStageCharacter( int argc, const char** argv )
         //chuck: we will use the overloader AddCharacter function.
         if(strcmp(argv[4],"current") ==0)
         {
-            spInstance->mpStage->AddCharacter( argv[ 1 ], locator, carlocator, dynaloadString, argv[4] );
+            spInstance->mpStage->AddCharacter( argv[ 1 ], locator, carlocator, dynaloadString, argv[4], argv[ 2 ], argc >= 6 ? argv[ 5 ] : NULL );
             return;
         }
 
@@ -2823,7 +2823,7 @@ void MissionScriptLoader::AddStageCharacter( int argc, const char** argv )
     //
     // Put this back!
     //
-    spInstance->mpStage->AddCharacter( argv[ 1 ], locator, carlocator, dynaloadString, vehicle );
+    spInstance->mpStage->AddCharacter( argv[ 1 ], locator, carlocator, dynaloadString, vehicle, argv[ 2 ], argc >= 6 ? argv[ 5 ] : NULL );
     //
     ////////////////////////////////////////////////////////////////////////////
 }

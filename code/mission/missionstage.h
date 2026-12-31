@@ -91,13 +91,17 @@ public:
                        CarStartLocator* spawnlocator,
                        CarStartLocator* carlocator,
                        const char* dynaloadString,
-                       Vehicle* vehicle );
+                       Vehicle* vehicle,
+                       const char* locatorName = NULL,
+                       const char* carLocatorName = NULL );
     //chuck overloaded function 
     void AddCharacter(const char* name,                        
                        CarStartLocator* spawnlocator,
                        CarStartLocator* carlocator,
                        const char* dynaloadString,
-                       const char* VehicleName);
+                       const char* VehicleName,
+                       const char* locatorName = NULL,
+                       const char* carLocatorName = NULL);
 
                         
 
@@ -433,11 +437,17 @@ private:
     //
     struct CharacterInfo
     {
-        CharacterInfo() : character( NULL ), locator( NULL ), carLocator( NULL ), pZoneEventLocator( NULL ), vehicle( NULL ) { name[0] = '\0'; };
+        CharacterInfo() : character( NULL ), locator( NULL ), carLocator( NULL ), pZoneEventLocator( NULL ), vehicle( NULL ) { name[0] = '\0'; locatorName[0] = '\0'; carLocatorName[0] = '\0'; VehicleName[0] = '\0'; };
         char name[16];
         Character* character;
         CarStartLocator* locator;
         CarStartLocator* carLocator;
+        // Round 74: names kept so the locators can be resolved at
+        // stage init, after dynaload zones (which may define them)
+        // have loaded.  Resolving only at script parse time left
+        // mod-zone locators NULL and the player unplaced.
+        char locatorName[64];
+        char carLocatorName[64];
         ZoneEventLocator* pZoneEventLocator;
         Vehicle* vehicle;
         char VehicleName[16];

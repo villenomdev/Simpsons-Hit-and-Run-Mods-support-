@@ -729,12 +729,24 @@ void MissionStage::AddCharacter( const char* name,
                                  CarStartLocator* spawnlocator, 
                                  CarStartLocator* carlocator, 
                                  const char* dynaloadString,
-                                 Vehicle* vehicle )
+                                 Vehicle* vehicle,
+                                 const char* locatorName,
+                                 const char* carLocatorName )
 {
 MEMTRACK_PUSH_GROUP( "Mission - Characters" );
     rAssert( mNumCharacters < MAX_CHARACTERS_IN_STAGE );
 
     strcpy( mCharacters[ mNumCharacters ].name, name );
+    if( locatorName != NULL )
+    {
+        strncpy( mCharacters[ mNumCharacters ].locatorName, locatorName,
+                 sizeof( mCharacters[ mNumCharacters ].locatorName ) - 1 );
+    }
+    if( carLocatorName != NULL )
+    {
+        strncpy( mCharacters[ mNumCharacters ].carLocatorName, carLocatorName,
+                 sizeof( mCharacters[ mNumCharacters ].carLocatorName ) - 1 );
+    }
     mCharacters[ mNumCharacters ].character = NULL;
     if( strcmp( dynaloadString, "" ) != 0 )
     {
@@ -789,12 +801,24 @@ void MissionStage::AddCharacter( const char* name,
                                  CarStartLocator* spawnlocator, 
                                  CarStartLocator* carlocator, 
                                  const char* dynaloadString,
-                                 const char* VehicleName )
+                                 const char* VehicleName,
+                                 const char* locatorName,
+                                 const char* carLocatorName )
 {
 MEMTRACK_PUSH_GROUP( "Mission - Characters" );
     rAssert( mNumCharacters < MAX_CHARACTERS_IN_STAGE );
 
     strcpy( mCharacters[ mNumCharacters ].name, name );
+    if( locatorName != NULL )
+    {
+        strncpy( mCharacters[ mNumCharacters ].locatorName, locatorName,
+                 sizeof( mCharacters[ mNumCharacters ].locatorName ) - 1 );
+    }
+    if( carLocatorName != NULL )
+    {
+        strncpy( mCharacters[ mNumCharacters ].carLocatorName, carLocatorName,
+                 sizeof( mCharacters[ mNumCharacters ].carLocatorName ) - 1 );
+    }
     mCharacters[ mNumCharacters ].character = NULL;
     if( strcmp( dynaloadString, "" ) != 0 )
     {
@@ -1241,6 +1265,45 @@ void MissionStage::Reset()
     //
     for( i = 0; i < mNumCharacters; i++ )
     {
+        // Round 74: a stage character locator may live in a dynaload
+        // zone the mission itself loads (e.g. a mod fortress zone),
+        // which does not exist yet when the mission script is parsed.
+        // Collectibles already store locator names and resolve late;
+        // do the same here, now that dynaload has run, instead of
+        // placing the player at the level carstart fallback.
+        if( mCharacters[ i ].locator == NULL &&
+            mCharacters[ i ].locatorName[0] != '\0' )
+        {
+            mCharacters[ i ].locator =
+                p3d::find<CarStartLocator>( mCharacters[ i ].locatorName );
+            if( mCharacters[ i ].locator != NULL )
+            {
+                mCharacters[ i ].locator->AddRef();
+                rmt::Vector loc;
+                mCharacters[ i ].locator->GetLocation( &loc );
+                GameLog_Recordf( "MissionStage",
+                    "Stage character '%s' locator '%s' resolved late at (%.1f,%.1f,%.1f)",
+                    mCharacters[ i ].name, mCharacters[ i ].locatorName,
+                    loc.x, loc.y, loc.z );
+            }
+            else
+            {
+                GameLog_Recordf( "MissionStage",
+                    "Stage character '%s' locator '%s' NOT FOUND at stage init",
+                    mCharacters[ i ].name, mCharacters[ i ].locatorName );
+            }
+        }
+        if( mCharacters[ i ].carLocator == NULL &&
+            mCharacters[ i ].carLocatorName[0] != '\0' )
+        {
+            mCharacters[ i ].carLocator =
+                p3d::find<CarStartLocator>( mCharacters[ i ].carLocatorName );
+            if( mCharacters[ i ].carLocator != NULL )
+            {
+                mCharacters[ i ].carLocator->AddRef();
+            }
+        }
+
         if( mCharacters[ i ].character == NULL )
         {
             mCharacters[ i ].character = GetCharacterManager()->
