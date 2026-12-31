@@ -30,6 +30,7 @@
 #include <sound/soundrenderer/idasoundresource.h>
 
 #include <memory/srrmemory.h>
+#include <debug/gamelog.h>
 
 
 //******************************************************************************
@@ -49,7 +50,13 @@ SoundLoader* SimpsonsSoundPlayer::s_soundLoader = NULL;
 // Limits on the number of players that can be playing clips/streams at once.
 // Numbers are arbitrary and subject to experimentation
 //
-static const unsigned int s_maxActiveClipPlayersAllowed = 25;
+// Looping clips (vehicle, platform, animated-object and similar beds) keep
+// the historical soft cap.  One-shot clips may use most of the renderer's
+// 64-player physical pool so a saturated set of loops cannot starve menu,
+// collision and other short effects.  Eight physical players remain spare
+// for direct/non-wrapper users.
+static const unsigned int s_maxLoopingClipPlayersAllowed = 25;
+static const unsigned int s_maxActiveClipPlayersAllowed = 56;
 static const unsigned int s_maxActiveStreamPlayersAllowed = 8;
 
 //******************************************************************************
@@ -265,13 +272,28 @@ bool SimpsonsSoundPlayer::QueueSound( IDaSoundResource* resource,
     //
     if( resource->GetType() == IDaSoundResource::CLIP )
     {
-        if( s_clipPlayersInUse < s_maxActiveClipPlayersAllowed )
+        const bool looping = resource->GetLooping();
+        const unsigned int clipCap = looping
+            ? s_maxLoopingClipPlayersAllowed
+            : s_maxActiveClipPlayersAllowed;
+
+        if( s_clipPlayersInUse < clipCap )
         {
             ++s_clipPlayersInUse;
         }
         else
         {
-            rAssertMsg( false, "Reached maximum allowable number of clip players\n" );
+            char fileName[128];
+            fileName[0] = '\0';
+            resource->GetFileNameAt( 0, fileName, sizeof( fileName ) );
+            GameLog_Recordf( "Sound",
+                "[Sound] clip rejected at cap file='%s' group=%d looping=%d clips=%u cap=%u streams=%u",
+                fileName,
+                static_cast<int>( resource->GetSoundGroup() ),
+                looping ? 1 : 0,
+                s_clipPlayersInUse,
+                clipCap,
+                s_streamPlayersInUse );
             return( false );
         }
     }
@@ -290,10 +312,36 @@ bool SimpsonsSoundPlayer::QueueSound( IDaSoundResource* resource,
         }
     }
 
-    s_playerManager->CaptureFreePlayer( &m_playa, 
+    s_playerManager->CaptureFreePlayer( &m_playa,
                                         resource,
                                         Type_Positional == m_Type );
-    rAssert( m_playa != NULL );
+    if( m_playa == NULL )
+    {
+        // Do not leak the software counter when the physical pool is full.
+        if( resource->GetType() == IDaSoundResource::CLIP )
+        {
+            if( s_clipPlayersInUse > 0 )
+            {
+                --s_clipPlayersInUse;
+            }
+        }
+        else if( s_streamPlayersInUse > 0 )
+        {
+            --s_streamPlayersInUse;
+        }
+
+        char fileName[128];
+        fileName[0] = '\0';
+        resource->GetFileNameAt( 0, fileName, sizeof( fileName ) );
+        GameLog_Recordf( "Sound",
+            "[Sound] no physical player file='%s' group=%d looping=%d clips=%u streams=%u",
+            fileName,
+            static_cast<int>( resource->GetSoundGroup() ),
+            resource->GetLooping() ? 1 : 0,
+            s_clipPlayersInUse,
+            s_streamPlayersInUse );
+        return( false );
+    }
 
     //
     // Reset trim, just to be safe
