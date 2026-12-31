@@ -2096,3 +2096,47 @@ void MultiTargetObjective::HandleEvent( EventEnum id, void* pEventData )
 
     MissionObjective::HandleEvent( id, pEventData );
 }
+
+//=============================================================================
+// CollectWrenchObjective (LML collectwrench)
+// Counts EVENT_COLLECTED_WRENCH pickups up to SetObjTotal, with HUD counter.
+//=============================================================================
+CollectWrenchObjective::CollectWrenchObjective() : mTotal( 1 ), mCount( 0 ) {}
+CollectWrenchObjective::~CollectWrenchObjective() {}
+void CollectWrenchObjective::OnInitialize()
+{
+    mCount = 0;
+    GetEventManager()->AddListener( this, EVENT_COLLECTED_WRENCH );
+    if( mTotal > 1 )
+    {
+        GetGuiSystem()->HandleMessage( GUI_MSG_SHOW_HUD_OVERLAY, HUD_COLLECTIBLES );
+    }
+    if( GetCurrentHud() )
+    {
+        GetCurrentHud()->SetCollectibles( 0, mTotal );
+    }
+    GameLog_Recordf( "Mission", "[Mission] collectwrench objective total=%d", mTotal );
+}
+void CollectWrenchObjective::OnFinalize()
+{
+    GetEventManager()->RemoveAll( this );
+    GetGuiSystem()->HandleMessage( GUI_MSG_HIDE_HUD_OVERLAY, HUD_COLLECTIBLES );
+}
+void CollectWrenchObjective::OnUpdate( unsigned int ) {}
+void CollectWrenchObjective::HandleEvent( EventEnum id, void* pEventData )
+{
+    if( id == EVENT_COLLECTED_WRENCH && !GetFinished() )
+    {
+        mCount++;
+        if( GetCurrentHud() )
+        {
+            GetCurrentHud()->SetCollectibles( mCount, mTotal );
+        }
+        GameLog_Recordf( "Mission", "[Mission] collectwrench %d/%d", mCount, mTotal );
+        if( mCount >= mTotal )
+        {
+            SetFinished( true );
+        }
+    }
+    MissionObjective::HandleEvent( id, pEventData );
+}

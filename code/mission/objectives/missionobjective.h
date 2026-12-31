@@ -78,7 +78,8 @@ namespace MissionObjectiveNames
         "camera",
         "hitpeds",
         "destroycars",
-        "hitandrunrage"
+        "hitandrunrage",
+        "collectwrench"
     };
 
 }
@@ -122,6 +123,7 @@ public:
         OBJ_HIT_PEDS,
         OBJ_DESTROY_CARS,
         OBJ_HIT_AND_RUN_RAGE,
+        OBJ_COLLECT_WRENCH,
 	    NUM_OBJECTIVES
     };
 
@@ -289,6 +291,22 @@ public:
     virtual ~HitAndRunRageObjective();
 protected:
     virtual void OnUpdate( unsigned int elapsedTime );
+};
+
+class CollectWrenchObjective : public MissionObjective
+{
+public:
+    CollectWrenchObjective();
+    virtual ~CollectWrenchObjective();
+    void SetTotal( int total ) { mTotal = ( total > 0 ) ? total : 1; }
+    virtual void HandleEvent( EventEnum id, void* pEventData );
+protected:
+    virtual void OnInitialize();
+    virtual void OnFinalize();
+    virtual void OnUpdate( unsigned int elapsedTime );
+private:
+    int mTotal;
+    int mCount;
 };
 
 class MultiTargetObjective : public MissionObjective
