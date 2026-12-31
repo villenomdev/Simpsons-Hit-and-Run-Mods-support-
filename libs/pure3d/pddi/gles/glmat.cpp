@@ -36,10 +36,30 @@ static unsigned long s_nullSeenMat[4096]; // round 42: dedup by mat ptr, uid chu
 // pure black over the whole silhouette. Texel is per blend mode:
 // white/alpha-0 is identity for MODULATE, black/alpha-0 vanishes
 // for ALPHA/ADD/SUBTRACT.
-static pglTexture* s_transparentTex[2] = { NULL, NULL };
-static pglTexture* TransparentTexture(pglContext* context, bool white)
+// Round 55: identity texel per blend mode (see alphaBlendTable):
+// 0 black/alpha-0   ALPHA, ADD, SUBTRACT, ADDMODULATEALPHA
+// 1 white/alpha-0   MODULATE (dst * src)
+// 2 grey-128/alpha-0 MODULATE2 (dst*src + src*dst = dst)
+// 3 black/alpha-255 SUBMODULATEALPHA (dst*a - src*a = dst)
+static pglTexture* s_transparentTex[4] = { NULL, NULL, NULL, NULL };
+static int PlaceholderKind(pddiBlendMode mode)
 {
-    pglTexture*& slot = s_transparentTex[white ? 1 : 0];
+    switch(mode)
+    {
+        case PDDI_BLEND_MODULATE:        return 1;
+        case PDDI_BLEND_MODULATE2:       return 2;
+        case PDDI_BLEND_SUBMODULATEALPHA:return 3;
+        default:                         return 0;
+    }
+}
+static bool IsPlaceholder(pglTexture* tex)
+{
+    return tex && (tex == s_transparentTex[0] || tex == s_transparentTex[1]
+                || tex == s_transparentTex[2] || tex == s_transparentTex[3]);
+}
+static pglTexture* TransparentTexture(pglContext* context, int kind)
+{
+    pglTexture*& slot = s_transparentTex[kind & 3];
     if(!slot && context)
     {
         pglTexture* tex = new pglTexture(context);
@@ -49,11 +69,11 @@ static pglTexture* TransparentTexture(pglContext* context, bool white)
             pddiLockInfo* lock = tex->Lock(0);
             if(lock && lock->bits)
             {
-                unsigned char v = white ? 255 : 0;
+                unsigned char v = (kind == 1) ? 255 : (kind == 2) ? 128 : 0;
                 ((unsigned char*)lock->bits)[0] = v;
                 ((unsigned char*)lock->bits)[1] = v;
                 ((unsigned char*)lock->bits)[2] = v;
-                ((unsigned char*)lock->bits)[3] = 0;
+                ((unsigned char*)lock->bits)[3] = (kind == 3) ? 255 : 0;
             }
             tex->Unlock(0);
             slot = tex;
@@ -375,15 +395,11 @@ void pglMat::SetDevPass(unsigned pass)
     // Round 46: placeholder texel was frozen at first bind, but
     // blend mode is mutable; white texel under ADD or black under
     // MODULATE re-creates the round-43 black/white wash. Re-evaluate.
-    if(texEnv[i].texture
-       && (texEnv[i].texture == s_transparentTex[0]
-           || texEnv[i].texture == s_transparentTex[1]))
+    if(IsPlaceholder(texEnv[i].texture))
     {
-        bool modulate = texEnv[i].alphaBlendMode == PDDI_BLEND_MODULATE
-                     || texEnv[i].alphaBlendMode == PDDI_BLEND_MODULATE2;
         pglTexture* want = (texEnv[i].textureExpected
                             && texEnv[i].alphaBlendMode != PDDI_BLEND_NONE)
-            ? TransparentTexture(context, modulate) : NULL;
+            ? TransparentTexture(context, PlaceholderKind(texEnv[i].alphaBlendMode)) : NULL;
         if(texEnv[i].texture != want)
         {
             texEnv[i].texture->Release();
@@ -394,9 +410,7 @@ void pglMat::SetDevPass(unsigned pass)
 
     if(!texEnv[i].texture && texEnv[i].textureExpected && texEnv[i].alphaBlendMode != PDDI_BLEND_NONE)
     {
-        bool modulate = texEnv[i].alphaBlendMode == PDDI_BLEND_MODULATE
-                     || texEnv[i].alphaBlendMode == PDDI_BLEND_MODULATE2;
-        pglTexture* transparent = TransparentTexture(context, modulate);
+        pglTexture* transparent = TransparentTexture(context, PlaceholderKind(texEnv[i].alphaBlendMode));
         if(transparent)
         {
             texEnv[i].texture = transparent;

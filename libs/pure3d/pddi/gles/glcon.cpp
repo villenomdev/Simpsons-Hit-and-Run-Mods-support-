@@ -31,6 +31,55 @@ static int s_drawDiagLoggedUnlit = 0;
 // budget for unlit (terrain) draws so lit props cannot starve it.
 static unsigned long long s_seenDrawKey[16384]; // 0 = empty
 
+// Round 55: the round-41/46 state verification only checked
+// program, blend enable, depth mask and polygon offset. A
+// cached material could still draw with stale blend factors
+// or a stale bound texture left by another material/pass.
+// Compare those too; alphaBlendTable lives in glmat.cpp.
+extern GLenum alphaBlendTable[8][3];
+static bool MaterialStateMismatch(pglContext* context, const pglTextureEnv* env,
+                                  pglProgram* expected, pglProgram* current)
+{
+    if(current != expected)
+        return true;
+    bool blendOn = glIsEnabled(GL_BLEND) == GL_TRUE;
+    bool blendWanted = env->alphaBlendMode != PDDI_BLEND_NONE;
+    if(blendOn != blendWanted)
+        return true;
+    if(blendWanted)
+    {
+        int mode = (int)env->alphaBlendMode;
+        if(mode < 0) mode = 0;
+        if(mode > 7) mode = 7;
+        GLint eq = 0, src = 0, dst = 0;
+        glGetIntegerv(GL_BLEND_EQUATION_RGB, &eq);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &src);
+        glGetIntegerv(GL_BLEND_DST_RGB, &dst);
+        if(eq != (GLint)alphaBlendTable[mode][0]
+           || src != (GLint)alphaBlendTable[mode][1]
+           || dst != (GLint)alphaBlendTable[mode][2])
+            return true;
+    }
+    GLboolean depthMask = GL_TRUE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+    bool depthWanted = (env->alphaBlendMode != PDDI_BLEND_NONE
+                        && env->texture && env->texture->IsVideoTexture())
+        ? false : context->GetZWrite();
+    if((depthMask == GL_TRUE) != depthWanted)
+        return true;
+    if(glIsEnabled(GL_POLYGON_OFFSET_FILL) == GL_TRUE)
+        return true;
+    if(env->texture && env->texture->GetValid() && env->texture->GetGLTexture())
+    {
+        GLint bound = 0;
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+        if(bound != (GLint)env->texture->GetGLTexture())
+            return true;
+    }
+    return false;
+}
+
 // vertex arrays rendering
 GLenum primTypeTable[5] =
 {
@@ -411,6 +460,7 @@ void pglContext::BeginFrame()
     // (DX8 does). Clear once per frame; first draw re-sets state.
     pddiBaseShader::ClearCurrentShader();
     glDisable(GL_POLYGON_OFFSET_FILL); // round 46: no offset leak across frames
+    glDepthMask(GL_TRUE); // round 55: no depth-mask leak across frames
 
     SDL_GL_SetSwapInterval(display->GetForceVSync() ? 1 : 0);
 
@@ -633,16 +683,7 @@ pddiPrimStream* pglContext::BeginPrims(pddiShader* mat, pddiPrimType primType, u
         pglProgram* expected = env->texture
             ? (env->alphaTest ? alphaTestProgram : textureProgram)
             : colorProgram;
-        bool blendOn = glIsEnabled(GL_BLEND) == GL_TRUE;
-        bool blendWanted = env->alphaBlendMode != PDDI_BLEND_NONE;
-        GLboolean depthMask = GL_TRUE;
-        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
-        bool depthWanted = (env->alphaBlendMode != PDDI_BLEND_NONE
-                            && env->texture && env->texture->IsVideoTexture())
-            ? false : GetZWrite();
-        if(currentProgram != expected || blendOn != blendWanted
-           || (depthMask == GL_TRUE) != depthWanted
-           || glIsEnabled(GL_POLYGON_OFFSET_FILL) == GL_TRUE)
+        if(MaterialStateMismatch(this, env, expected, currentProgram))
             ((pglMat*)material)->SetPass(0);
     }
     thePrimStream.primitive = primTypeTable[primType];
@@ -1193,16 +1234,7 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
         pglProgram* expected = env->texture
             ? (env->alphaTest ? alphaTestProgram : textureProgram)
             : colorProgram;
-        bool blendOn = glIsEnabled(GL_BLEND) == GL_TRUE;
-        bool blendWanted = env->alphaBlendMode != PDDI_BLEND_NONE;
-        GLboolean depthMask = GL_TRUE;
-        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
-        bool depthWanted = (env->alphaBlendMode != PDDI_BLEND_NONE
-                            && env->texture && env->texture->IsVideoTexture())
-            ? false : GetZWrite();
-        if(currentProgram != expected || blendOn != blendWanted
-           || (depthMask == GL_TRUE) != depthWanted
-           || glIsEnabled(GL_POLYGON_OFFSET_FILL) == GL_TRUE)
+        if(MaterialStateMismatch(this, env, expected, currentProgram))
         {
             static int s_forcedPass = 0;
             if(GameLog_Recordf && s_forcedPass < 200)
@@ -1212,7 +1244,8 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
                     "[Shader] forced SetPass uid=%u wasCurrent=%d progMismatch=%d blend=%d wanted=%d",
                     uidBefore, wasCurrent ? 1 : 0,
                     currentProgram != expected ? 1 : 0,
-                    blendOn ? 1 : 0, blendWanted ? 1 : 0);
+                    glIsEnabled(GL_BLEND) == GL_TRUE ? 1 : 0,
+                    env->alphaBlendMode != PDDI_BLEND_NONE ? 1 : 0);
             }
             ((pglMat*)material)->SetPass(0);
         }
