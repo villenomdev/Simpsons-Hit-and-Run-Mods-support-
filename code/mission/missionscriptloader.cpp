@@ -1661,6 +1661,15 @@ MEMTRACK_PUSH_GROUP( "Mission - Objectives" );
         }
     }
 
+    if( !found && argv[ 1 ] != NULL && strstr( argv[ 1 ], "wrench" ) != NULL )
+    {
+        spInstance->mObjType = MissionObjective::OBJ_COLLECT_WRENCH;
+        found = true;
+    }
+    if( !found )
+    {
+        GameLog_Recordf( "Mission", "[Mission] unknown objective '%s'", argv[ 1 ] ? argv[ 1 ] : "" );
+    }
     rTuneAssertMsg( found, "This is not a valid Objective type" );
 
     switch( spInstance->mObjType )
@@ -1850,6 +1859,11 @@ MEMTRACK_PUSH_GROUP( "Mission - Objectives" );
     case MissionObjective::OBJ_HIT_AND_RUN_RAGE:
         {
             spInstance->mpObjective = new HitAndRunRageObjective();
+            break;
+        }
+    case MissionObjective::OBJ_COLLECT_WRENCH:
+        {
+            spInstance->mpObjective = new CollectWrenchObjective();
             break;
         }
     default:
@@ -6238,6 +6252,11 @@ void MissionScriptLoader::SetObjTotal( int argc, const char** argv )
         if ( obj != NULL )
         {
             obj->SetTotal( atoi( argv[ 1 ] ) );
+        }
+        CollectWrenchObjective* wrenchObj = dynamic_cast<CollectWrenchObjective*>( spInstance->mpObjective );
+        if ( wrenchObj != NULL )
+        {
+            wrenchObj->SetTotal( atoi( argv[ 1 ] ) );
         }
     }
 }
