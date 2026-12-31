@@ -2221,6 +2221,16 @@ void InteriorManager::ConsoleGagEnd(int argc, const char** argv )
 
 void InteriorManager::LoadLevelGags(const rmt::Vector& startPos, bool initial)
 {
+    // A mission stage starting during an interior warp fires a position
+    // reset while the player is still physically outside.  Classifying
+    // that exterior point here cancelled the pending entry
+    // (mEntryRequested=false, SwitchToExterior), so the player never
+    // teleported and exterior zones reloaded over the mod interior.
+    if( mEntryRequested && !initial )
+    {
+        GameLog_Recordf( "Interior", "Position reset ignored while interior entry pending" );
+        return;
+    }
     tUID interior = ClassifyPoint(startPos).GetUID();
 
     bool needTo = true;
@@ -2472,7 +2482,8 @@ void InteriorManager::AttemptEntry()
         }
         if( pEndLoc == NULL )
         {
-            GameLog_Recordf( "Interior", "InteriorEntryEnd locator not found, cannot teleport" );
+            GameLog_Recordf( "Interior", "InteriorEntryEnd locator not found, cannot teleport (will retry)" );
+            mEntryTeleported = false;
             p3d::inventory->SetCurrentSectionOnly(false);
             p3d::inventory->PopSection();
             return;
@@ -2490,6 +2501,8 @@ void InteriorManager::AttemptEntry()
         rmt::Matrix transform = pEndLoc->GetTransform();
         float facingDir = choreo::GetWorldAngle( transform.Row(2).x, transform.Row(2).z );
 
+        GameLog_Recordf( "Interior", "Teleporting player to interior entry (%.1f, %.1f, %.1f) section=%u",
+            standPosition.x, standPosition.y, standPosition.z, (unsigned)mSection );
         pCharacter->RelocateAndReset(standPosition, facingDir);
     }
 
