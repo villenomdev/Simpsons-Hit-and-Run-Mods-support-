@@ -1307,6 +1307,16 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
         float uvMin[2] = {0,0}, uvMax[2] = {0,0};
         unsigned colMin = 0, colMax = 0;
         if(prim) prim->DiagRanges(uvMin, uvMax, &colMin, &colMax);
+        // Round 65: material colours + depth/cull/colour-mask state,
+        // so a drawn-but-invisible interior mesh can be separated
+        // into black material vs depth/cull/colour-write rejection.
+        GLint depthFunc = 0, cullFace = 0;
+        GLboolean colourMask[4] = {0,0,0,0};
+        glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
+        glGetIntegerv(GL_CULL_FACE_MODE, &cullFace);
+        glGetBooleanv(GL_COLOR_WRITEMASK, colourMask);
+        GLboolean depthMask = 0;
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
         const char* kind = (currentProgram == colorProgram) ? "color" :
                            (currentProgram == textureProgram) ? "texture" :
                            (currentProgram == alphaTestProgram) ? "alpha" : "other";
@@ -1316,7 +1326,8 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
             "prog=%s glprog=%d bind0=%d bind1=%d units=%d/%d active=0x%x ctx=%u "
             "envLit=%d lit=%d envb=%.2f,%.2f,%.2f blendMode=%d blendOn=%d eq=0x%x src=0x%x dst=0x%x "
             "vtype=0x%x alloc=%u idx=%u uv=%.2f..%.2f,%.2f..%.2f col=%08x..%08x "
-            "atEn=%d%d%d%d atSize=%d,%d,%d,%d atStride=%d,%d,%d,%d atBuf=%d,%d,%d,%d glErr=0x%x",
+            "atEn=%d%d%d%d atSize=%d,%d,%d,%d atStride=%d,%d,%d,%d atBuf=%d,%d,%d,%d glErr=0x%x "
+            "diff=%08x amb=%08x emis=%08x twoSided=%d cullEn=%d cullFace=0x%x depthEn=%d depthMask=%d depthFunc=0x%x colourMask=%d%d%d%d",
             s_drawDiagCall, uidBefore, curBefore, wasCurrent ? 1 : 0,
             firstForMat ? 1 : 0, firstForBuffer ? 1 : 0,
             (void*)env->texture,
@@ -1338,7 +1349,15 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
             atSize[0], atSize[1], atSize[2], atSize[3],
             atStride[0], atStride[1], atStride[2], atStride[3],
             atBuf[0], atBuf[1], atBuf[2], atBuf[3],
-            (unsigned)glGetError());
+            (unsigned)glGetError(),
+            (unsigned)env->diffuse.c, (unsigned)env->ambient.c,
+            (unsigned)env->emissive.c, env->twoSided ? 1 : 0,
+            glIsEnabled(GL_CULL_FACE) == GL_TRUE ? 1 : 0, (unsigned)cullFace,
+            glIsEnabled(GL_DEPTH_TEST) == GL_TRUE ? 1 : 0,
+            depthMask ? 1 : 0,
+            (unsigned)depthFunc,
+            colourMask[0] ? 1 : 0, colourMask[1] ? 1 : 0,
+            colourMask[2] ? 1 : 0, colourMask[3] ? 1 : 0);
     }
 }
 
