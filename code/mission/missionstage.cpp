@@ -1271,35 +1271,57 @@ void MissionStage::Reset()
         // Collectibles already store locator names and resolve late;
         // do the same here, now that dynaload has run, instead of
         // placing the player at the level carstart fallback.
-        if( mCharacters[ i ].locator == NULL &&
-            mCharacters[ i ].locatorName[0] != '\0' )
+        if( mCharacters[ i ].locatorName[0] != '\0' )
         {
-            mCharacters[ i ].locator =
+            // Round 75: re-resolve by name at every stage init, not
+            // only when NULL.  A pointer captured at script parse
+            // time can belong to a zone that was dumped/reloaded
+            // since, or to a same-named locator in another zone;
+            // the name is the authority, as with collectibles.
+            CarStartLocator* found =
                 p3d::find<CarStartLocator>( mCharacters[ i ].locatorName );
-            if( mCharacters[ i ].locator != NULL )
+            if( found != NULL && found != mCharacters[ i ].locator )
             {
+                if( mCharacters[ i ].locator != NULL )
+                {
+                    mCharacters[ i ].locator->Release();
+                }
+                mCharacters[ i ].locator = found;
                 mCharacters[ i ].locator->AddRef();
                 rmt::Vector loc;
                 mCharacters[ i ].locator->GetLocation( &loc );
                 GameLog_Recordf( "MissionStage",
-                    "Stage character '%s' locator '%s' resolved late at (%.1f,%.1f,%.1f)",
+                    "Stage character '%s' locator '%s' resolved at stage init (%.1f,%.1f,%.1f)",
                     mCharacters[ i ].name, mCharacters[ i ].locatorName,
                     loc.x, loc.y, loc.z );
             }
-            else
+            else if( found != NULL )
+            {
+                rmt::Vector loc;
+                found->GetLocation( &loc );
+                GameLog_Recordf( "MissionStage",
+                    "Stage character '%s' locator '%s' at (%.1f,%.1f,%.1f)",
+                    mCharacters[ i ].name, mCharacters[ i ].locatorName,
+                    loc.x, loc.y, loc.z );
+            }
+            else if( mCharacters[ i ].locator == NULL )
             {
                 GameLog_Recordf( "MissionStage",
                     "Stage character '%s' locator '%s' NOT FOUND at stage init",
                     mCharacters[ i ].name, mCharacters[ i ].locatorName );
             }
         }
-        if( mCharacters[ i ].carLocator == NULL &&
-            mCharacters[ i ].carLocatorName[0] != '\0' )
+        if( mCharacters[ i ].carLocatorName[0] != '\0' )
         {
-            mCharacters[ i ].carLocator =
+            CarStartLocator* foundCar =
                 p3d::find<CarStartLocator>( mCharacters[ i ].carLocatorName );
-            if( mCharacters[ i ].carLocator != NULL )
+            if( foundCar != NULL && foundCar != mCharacters[ i ].carLocator )
             {
+                if( mCharacters[ i ].carLocator != NULL )
+                {
+                    mCharacters[ i ].carLocator->Release();
+                }
+                mCharacters[ i ].carLocator = foundCar;
                 mCharacters[ i ].carLocator->AddRef();
             }
         }

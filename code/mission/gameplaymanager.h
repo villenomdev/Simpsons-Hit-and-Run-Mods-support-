@@ -242,6 +242,8 @@ public:
     /////////////////////////////////////////////////
 
     void PlaceCharacterAtLocator( Character* character, Locator* locator );
+    // Round 75: anchor of a long stage teleport (mod custom area).
+    bool GetStageTeleportAnchor( rmt::Vector& pos, float& rotation );
 
     void PlaceVehicleAtLocator( Vehicle* vehicle, CarStartLocator* locator );
     void PlaceVehicleAtLocation( Vehicle* vehicle, rmt::Vector pos, float rotation );

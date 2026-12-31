@@ -81,6 +81,7 @@
 #include <ai/actionbuttonmanager.h>
 
 #include <camera/supercammanager.h>
+#include <debug/gamelog.h>
 
 
 //******************************************************************************
@@ -672,7 +673,73 @@ void GameplayManager::PlaceCharacterAtLocator( Character* character,
         }
     }
 
+    // Round 75: a stage character locator can transport the player
+    // to a mod custom area far from Springfield (e.g. Whomp's
+    // Fortress).  Remember that anchor: exterior death volumes
+    // overlapping the custom area must respawn the player at the
+    // stage start, not back in Springfield (which also dumped the
+    // custom zone, so the transport appeared never to happen).
+    static rmt::Vector sStageTeleportAnchor( 0.0f, 0.0f, 0.0f );
+    static float sStageTeleportRotation = 0.0f;
+    static bool sStageTeleportAnchorValid = false;
+    rmt::Vector before;
+    character->GetPosition( before );
+    rmt::Vector delta;
+    delta.Sub( pos, before );
+    bool isPlayer = ( GetCharacterManager() != NULL &&
+                      character == GetCharacterManager()->GetCharacter( 0 ) );
+    GameLog_Recordf( "MissionStage",
+        "PlaceCharacterAtLocator locator='%s' from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f) dist=%.1f player=%d",
+        locator != NULL ? locator->GetName() : "(null)",
+        before.x, before.y, before.z, pos.x, pos.y, pos.z,
+        delta.Magnitude(), isPlayer ? 1 : 0 );
+    if( isPlayer && locator != NULL && delta.MagnitudeSqr() > 50.0f * 50.0f )
+    {
+        sStageTeleportAnchor = pos;
+        sStageTeleportRotation = rotation;
+        sStageTeleportAnchorValid = true;
+    }
+    else if( isPlayer && locator != NULL && sStageTeleportAnchorValid )
+    {
+        // A short placement near the anchor keeps it (next stage of
+        // the same custom area); a short placement far from it is
+        // the mission returning the player to the normal map.
+        rmt::Vector fromAnchor;
+        fromAnchor.Sub( pos, sStageTeleportAnchor );
+        if( fromAnchor.MagnitudeSqr() > 250.0f * 250.0f )
+        {
+            sStageTeleportAnchorValid = false;
+        }
+        else
+        {
+            sStageTeleportAnchor = pos;
+            sStageTeleportRotation = rotation;
+        }
+    }
+    // Stash for GetStageTeleportAnchor via file-scope mirrors.
+    extern rmt::Vector gStageTeleportAnchor;
+    extern float gStageTeleportRotation;
+    extern bool gStageTeleportAnchorValid;
+    gStageTeleportAnchor = sStageTeleportAnchor;
+    gStageTeleportRotation = sStageTeleportRotation;
+    gStageTeleportAnchorValid = sStageTeleportAnchorValid;
+
     character->RelocateAndReset( pos, rotation );
+}
+
+rmt::Vector gStageTeleportAnchor( 0.0f, 0.0f, 0.0f );
+float gStageTeleportRotation = 0.0f;
+bool gStageTeleportAnchorValid = false;
+
+bool GameplayManager::GetStageTeleportAnchor( rmt::Vector& pos, float& rotation )
+{
+    if( !gStageTeleportAnchorValid )
+    {
+        return false;
+    }
+    pos = gStageTeleportAnchor;
+    rotation = gStageTeleportRotation;
+    return true;
 }
 
 //=============================================================================
