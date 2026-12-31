@@ -42,7 +42,7 @@ static void (*GameLog_Recordf)( const char*, const char*, ... ) = 0;
 // Namespace
 //=============================================================================
 
-extern bool radSdlDriveFindModFile( const char* rawFileName, char* outPath, size_t outSize );
+extern bool radSdlDriveModProvidesConversationFile( const char* rawFileName );
 namespace Sound {
 
 //=============================================================================
@@ -352,8 +352,10 @@ void daSoundResourceManager::SetResourceLockdown( bool lockdown )
                 // Mod replacement of vanilla dialogue file by path,
                 // not redeclared in mod .spt: keep pathname so drive
                 // serves mod audio instead of vanilla cement by key.
-                char modPath[1024];
-                if( radSdlDriveFindModFile( pRd->m_pFileIds[ f ].m_pName, modPath, sizeof(modPath) ) )
+                // Indexed probe: this runs for every conversations
+                // file in dialog.spt; a full drive lookup per file
+                // rescans mod folders and stalls boot (round 62).
+                if( radSdlDriveModProvidesConversationFile( pRd->m_pFileIds[ f ].m_pName ) )
                     pCurrent[ f ].m_FromMod = true;
             }
             if( pCurrent[ f ].m_FromMod )
