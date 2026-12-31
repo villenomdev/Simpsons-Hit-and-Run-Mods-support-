@@ -726,7 +726,16 @@ void tSpriteEmitter::Display()
         return;
     }
 
-    P3DASSERT(particles);
+    // Round 72: a mod vehicle whose particle system was never
+    // allocated (particles == NULL) reached Display() right after
+    // spawning from the phone booth and segfaulted on the null
+    // dereference below (fault address 0, symbolised to this
+    // function). An emitter with no particle array or no factory
+    // has nothing to draw; skip it instead of crashing.
+    if (!particles || !factory)
+    {
+        return;
+    }
     if (renderModule)
     {
         renderModule->RenderInit();
