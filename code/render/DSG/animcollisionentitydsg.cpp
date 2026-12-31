@@ -352,6 +352,30 @@ void AnimCollisionEntityDSG::GetPosition( rmt::Vector* ipPosn )
 void AnimCollisionEntityDSG::AdvanceAnimation( float timeins )
 {
     mpAnimController->Advance( timeins * 1000.0f * mfDirection );
+
+    // Round 70: advancing the controller alone does not move the
+    // drawable, its collision volumes or its scenegraph bbox.
+    // UpdatePose only ran for entities the physics submission
+    // found near a character, and that search keys off the bbox,
+    // so an animated platform whose bbox was stale (mod interior
+    // over exterior coordinates) stayed frozen at its load pose
+    // forever -- the red mushroom cap never lowered.  Sync the
+    // pose with a zero dt here (the controller already advanced;
+    // joint velocities are recomputed by the physics Update when
+    // the entity is actually submitted) so visual, collision and
+    // bbox always match the animation time.
+    if( mfDirection != 0 && mpDrawable && mpPoseEngine &&
+        mpSimStateArticulated )
+    {
+        rmt::Box3D oldBox;
+        GetBoundingBox( &oldBox );
+        UpdatePose( 0.0f );
+        WorldRenderLayer* pWorldRenderLayer = static_cast< WorldRenderLayer* > (GetRenderManager()->mpLayer( mRenderLayer ));
+        if( pWorldRenderLayer && pWorldRenderLayer->pWorldScene() )
+        {
+            pWorldRenderLayer->pWorldScene()->Move( oldBox, this );
+        }
+    }
 }
 
 
