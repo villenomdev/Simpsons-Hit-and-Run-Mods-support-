@@ -1468,6 +1468,19 @@ END_PROFILE( "Add Requests Int" );
                         mbFirstDynamicZone = false;
                         GetEventManager()->TriggerEvent( EVENT_FIRST_DYNAMIC_ZONE_END );
                     }
+                    // All load zones already resident: no async load will
+                    // complete, so announce the interior here or
+                    // InteriorManager waits forever and never teleports
+                    // the player inside (pipe warp left player outside,
+                    // collectibles in the interior never appeared).
+                    if( mpZEL->IsInteriorLoad() )
+                    {
+                        InteriorLoadedEventData data;
+                        data.interiorName = mpZEL->GetUID();
+                        data.sectionName = tEntity::MakeUID(mpZEL->GetInteriorSection());
+                        data.first = mbFirstDynamicZone;
+                        GetEventManager()->TriggerEvent( EVENT_INTERIOR_LOADED, reinterpret_cast<void*>( &data ) );
+                    }
                     GetEventManager()->TriggerEvent( EVENT_ALL_DYNAMIC_ZONE_END );
                     rReleasePrintf("ZoneLoadingEnded Verified\n");
                     mbDynaLoading = false;
@@ -1916,6 +1929,19 @@ END_PROFILE( "Add Requests Int" );
                     {
                         mbFirstDynamicZone = false;
                         GetEventManager()->TriggerEvent( EVENT_FIRST_DYNAMIC_ZONE_END );
+                    }
+                    // All load zones already resident: no async load will
+                    // complete, so announce the interior here or
+                    // InteriorManager waits forever and never teleports
+                    // the player inside (pipe warp left player outside,
+                    // collectibles in the interior never appeared).
+                    if( mpZEL->IsInteriorLoad() )
+                    {
+                        InteriorLoadedEventData data;
+                        data.interiorName = mpZEL->GetUID();
+                        data.sectionName = tEntity::MakeUID(mpZEL->GetInteriorSection());
+                        data.first = mbFirstDynamicZone;
+                        GetEventManager()->TriggerEvent( EVENT_INTERIOR_LOADED, reinterpret_cast<void*>( &data ) );
                     }
                     GetEventManager()->TriggerEvent( EVENT_ALL_DYNAMIC_ZONE_END );
                     rReleasePrintf("ZoneLoadingEnded Verified\n");
