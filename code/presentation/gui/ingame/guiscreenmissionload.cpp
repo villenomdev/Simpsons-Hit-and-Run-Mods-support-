@@ -28,8 +28,10 @@
 #include <radmath/matrix.hpp>
 #include <radmath/util.hpp>
 #include <loading/loadingmanager.h>
+#include <debug/gamelog.h>
 #include <strings/unicodeString.h>
 
+#include <App.h>
 #include <Screen.h>
 #include <Page.h>
 
@@ -43,11 +45,8 @@
 //===========================================================================
 // Global Data, Local Data, Local Classes
 //===========================================================================
-#ifndef PAL
-    // convert mission title string to all caps
-    //
-    #define MISSION_TITLE_ALL_CAPS
-#endif
+// PC briefing titles are all caps (reference screenshot), PAL included.
+#define MISSION_TITLE_ALL_CAPS
 
 #define TRANSITION_IN_TIME 250.0f
 
@@ -61,6 +60,14 @@ int            g_BitmapSizeX;
 int            g_BitmapSizeY;
 int            g_TitlePositionX;
 int            g_TitlePositionY;
+int            g_InfoSizeX;
+int            g_InfoSizeY;
+int            g_InfoCenterX;
+int            g_InfoCenterY;
+int            g_ContinueMinX;
+int            g_ContinueMinY;
+int            g_ContinueMaxX;
+int            g_ContinueMaxY;
 
 int            g_BitmapPositionWagerX =   0;
 int            g_BitmapPositionWagerY = 200;
@@ -68,6 +75,15 @@ int            g_BitmapSizeWagerX     =  20;
 int            g_BitmapSizeWagerY     =  20;
 int            g_TitlePositionWagerX  = 200;
 int            g_TitlePositionWagerY  = 370;
+
+// The briefing frame is a fixed authored layout. Extract its
+// positions only once: the screen objects are rebuilt on level
+// loads over the same shared Scrooby page, and re-extracting after
+// the wide layout below has been applied would read back the
+// already-moved text/Continue boxes and drift the layout on every
+// later briefing (start wide, fail/cancel narrow over Continue).
+static bool    s_NormalPositionsExtracted = false;
+static bool    s_BriefingLayoutLogged     = false;
 
 GuiSFX::Show                     g_LoadCompletedShow( "LoadCompletedShow" );
 GuiSFX::ColorChange              g_LoadCompletedTransitionIn( "LoadCompletedTransitionIn" );
@@ -178,6 +194,12 @@ void CGuiScreenMissionLoad::AddListeners()
 //===========================================================================
 void CGuiScreenMissionLoad::ExtractNormalPositions()
 {
+    if( s_NormalPositionsExtracted )
+    {
+        return;
+    }
+    s_NormalPositionsExtracted = true;
+
     // extract the position of the mission loading bitmap
     Scrooby::Drawable* missionStartBitmap = GetMissionStartBitmap();
     missionStartBitmap->GetOriginPosition(  g_BitmapPositionX, g_BitmapPositionY );
@@ -186,6 +208,16 @@ void CGuiScreenMissionLoad::ExtractNormalPositions()
     // extract the position of the title
     Scrooby::Text* text = GetTitleText();
     text->GetOriginPosition( g_TitlePositionX, g_TitlePositionY );
+
+    Scrooby::Text* info = GetMissionInfoText();
+    info->GetBoundingBoxSize( g_InfoSizeX, g_InfoSizeY );
+    info->GetBoundingBoxCenter( g_InfoCenterX, g_InfoCenterY );
+
+    if( m_buttonIcons[ BUTTON_ICON_ACCEPT ] != NULL )
+    {
+        m_buttonIcons[ BUTTON_ICON_ACCEPT ]->GetBoundingBox(
+            g_ContinueMinX, g_ContinueMinY, g_ContinueMaxX, g_ContinueMaxY );
+    }
 }
 
 //===========================================================================
@@ -245,6 +277,22 @@ void CGuiScreenMissionLoad::HandleMessage
 	unsigned int param2 
 )
 {
+    // General rule for every mission briefing, however it is
+    // entered (mission start, retry after failing, or coming back
+    // after cancelling): the info text stays in the wide layout
+    // justified inside the frame, with Continue below it. Applying
+    // it only in InitIntro was not enough -- on re-entry the text
+    // came back as a narrow centred column touching Continue --
+    // so re-apply the same idempotent layout on every update.
+    if( message == GUI_MSG_UPDATE )
+    {
+        Mission* currentMission = GetGameplayManager()->GetCurrentMission();
+        if( currentMission == NULL || !currentMission->IsWagerMission() )
+        {
+            InitPositionsNormal();
+        }
+    }
+
     if( m_state == GUI_WINDOW_STATE_RUNNING )
     {
         switch( message )
@@ -407,6 +455,7 @@ void CGuiScreenMissionLoad::InitIntro()
     }
     else
     {
+        s_BriefingLayoutLogged = false;
         InitPositionsNormal();
     }
 
@@ -470,6 +519,51 @@ void CGuiScreenMissionLoad::InitPositionsNormal()
 
     Scrooby::Text* info = GetMissionInfoText();
     info->SetHorizontalJustification( Scrooby::Center );
+    info->SetTextMode( Scrooby::TEXT_WRAP );
+
+    // Match the PC briefing exactly, generally for every mission.
+    // PC fonts are twice as big as the authored layout: on Win32
+    // FeText stretches the wrap box 2x (480 -> 960 in a 640-wide
+    // project) so lines break after ~37 chars, centred in the
+    // frame, with Continue at its authored lower-left spot. This
+    // port runs the PC assets without RAD_WIN32, and the wrap
+    // threshold also drifts with the current Scrooby project's
+    // resolution (frontend vs ingame), which is why the same box
+    // gave wide lines on mission start and a narrow column after
+    // failing/cancelling. Derive the box width from the live
+    // project resolution so the measured line width is always the
+    // PC one: wrap when rawWidth > 1.5 * authoredInfoWidth,
+    // whatever project is current. Centre on the authored info
+    // centre; do not move Continue from its authored position.
+    float screenW = Scrooby::App::GetInstance()->GetScreenWidth();
+    float screenH = Scrooby::App::GetInstance()->GetScreenHeight();
+    int infoWidth = g_InfoSizeX * 2;
+    if( screenW > 0.0f && screenH > 0.0f )
+    {
+        infoWidth = static_cast<int>( 1.5f * g_InfoSizeX * screenW / screenH );
+    }
+    if( !s_BriefingLayoutLogged )
+    {
+        s_BriefingLayoutLogged = true;
+        int curWidth = 0;
+        int curHeight = 0;
+        info->GetBoundingBoxSize( curWidth, curHeight );
+        GameLog::Logf( "Briefing",
+            "PC layout: infoWidth=%d (box was %dx%d) screen=%.0fx%.0f bitmap=%dx%d at %d,%d authoredInfo=%dx%d center=%d,%d",
+            infoWidth, curWidth, curHeight, screenW, screenH,
+            g_BitmapSizeX, g_BitmapSizeY, g_BitmapPositionX, g_BitmapPositionY,
+            g_InfoSizeX, g_InfoSizeY, g_InfoCenterX, g_InfoCenterY );
+    }
+    info->SetBoundingBoxSize( infoWidth, g_InfoSizeY );
+    info->SetPositionOfCenter( g_InfoCenterX, g_InfoCenterY );
+
+    // Continue stays where the authored layout puts it (lower
+    // left, below the text), as on PC.
+    Scrooby::Group* continueGroup = m_buttonIcons[ BUTTON_ICON_ACCEPT ];
+    if( continueGroup != NULL )
+    {
+        continueGroup->ResetTransformation();
+    }
 }
 
 //===========================================================================
