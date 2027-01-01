@@ -186,6 +186,12 @@ public: // MEMBERS
     
     void SetTargetVehicle( Vehicle* pVehicle );
     Vehicle* GetTargetVehicle( ) const;
+    // ASF vehicle-character seat: joint name + rotation (degrees) the
+    // character sits on, empty joint = normal driver/passenger seat.
+    void SetVehicleSeat( const char* joint, float rotationDegrees );
+    void ClearVehicleSeat( void ) { mVehicleSeatJoint[0] = '\0'; }
+    const char* GetVehicleSeatJoint( void ) const { return mVehicleSeatJoint; }
+    float GetVehicleSeatRotation( void ) const { return mVehicleSeatRotation; }
     float GetMaxSpeed( void ) const;
 
     CharacterAi::StateManager* GetStateManager( void ) const;
@@ -485,6 +491,8 @@ private: // MEMBERS
     ActionButton::ButtonHandler* mpCurrentActionButtonHandler;
 
     Vehicle* mpTargetVehicle;
+    char mVehicleSeatJoint[ 32 ];
+    float mVehicleSeatRotation;
     
     static float sfMaxSpeed;
 

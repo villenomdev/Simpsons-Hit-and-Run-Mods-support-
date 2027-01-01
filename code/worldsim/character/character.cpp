@@ -336,6 +336,7 @@ mpCharacterTarget( 0 ),
 mpActionController( 0 ),
 mpCurrentActionButtonHandler( 0 ),
 mpTargetVehicle( 0 ),
+mVehicleSeatRotation( 180.0f ),
 mTerrainType( TT_Road ),
 mInteriorTerrain( false ),
 mpStateManager( 0 ),
@@ -385,6 +386,7 @@ mIsLisa(false),
 mIsMarge(false),
 mManaged(false)
 {
+    mVehicleSeatJoint[0] = '\0';
 
     mLastInteriorLoadCheck = radTimeGetMicroseconds64();
 
@@ -1065,7 +1067,18 @@ void Character::RelocateAndReset( const rmt::Vector& position, float facing, boo
 
     MoveInWorldScene();
     if( GetCharacterManager()->GetCharacter(0) == this )
+    {
         GetTriggerVolumeTracker()->ResetDynaloadZones();
+        // Round 92: occlusion marks are authored for the place the
+        // player was standing in.  A stage teleport (dialogue ->
+        // animated cam -> stage vehicle) can leave subtrees marked
+        // invisible with no matching volume exit, rendering only
+        // backdrop/base terrain in the next stage.  Clear them;
+        // the tracker re-enters any volume actually occupied on
+        // the next update and re-marks correctly.
+        if( GetRenderManager() )
+            GetRenderManager()->ClearOcclusionMarks();
+    }
 
     mbSnapToGround = snapToGround;
     mTooFarToUpdate = false;
@@ -4190,6 +4203,20 @@ void Character::AssignCollisionAreaIndex( void )
 // Return:      void 
 //
 //=============================================================================
+void Character::SetVehicleSeat( const char* joint, float rotationDegrees )
+{
+    if( joint != NULL )
+    {
+        strncpy( mVehicleSeatJoint, joint, sizeof( mVehicleSeatJoint ) - 1 );
+        mVehicleSeatJoint[ sizeof( mVehicleSeatJoint ) - 1 ] = '\0';
+    }
+    else
+    {
+        mVehicleSeatJoint[0] = '\0';
+    }
+    mVehicleSeatRotation = rotationDegrees;
+}
+
 void Character::UpdateTransformToInCar( void )
 {
     if( mbIsJump )

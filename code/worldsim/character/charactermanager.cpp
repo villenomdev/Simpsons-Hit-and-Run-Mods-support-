@@ -426,6 +426,21 @@ void CharacterManager::Destroy(bool permenant)
 void CharacterManager::RemoveCharacter( Character* c)
 {
     rAssert(c);
+    // The player is never removable mission state.  A stale vehicle
+    // driver pointer (the player was reseated as driver of several
+    // scripted stage vehicles in turn, and SetDriver on the next one
+    // never cleared the previous vehicle's mpDriver) made a vehicle
+    // destructor / driver cleanup remove the player entity itself
+    // during mission finalize/retry, so the restarted stage then
+    // looked up "homer", got NULL and crashed on AddRef in
+    // MissionStage::Reset (build 193 gamelog, PC offset 0x52fefc).
+    // Level teardown uses Destroy(), not RemoveCharacter().
+    if ( c != NULL && c == mpCharacter[ 0 ] )
+    {
+        GameLog_Recordf( "CharacterManager",
+            "RemoveCharacter refused for player character (stale driver/cleanup pointer)" );
+        return;
+    }
     if(c)
     {
         for ( int i = 0; i < MAX_CHARACTERS; i++ )
@@ -1060,6 +1075,15 @@ unsigned CharacterManager::InternalSwapData(Character* character, const char* mo
 //=============================================================================
 unsigned int CharacterManager::SetupCharacter( CharacterLoadData& data, Character* pCharacter)
 {
+    // A model/anim swap (stage character model, skin, async load
+    // completion) must not eject a seated character: SetupCharacter
+    // used to force SetInCar(false) and SetPuppet clears the action
+    // controller, so a driver swapped mid-stage (Wallace taking the
+    // wheel while Homer moves to a passenger seat) lost the vehicle
+    // parent transform and vanished from the car.
+    const bool wasInCar = pCharacter->IsInCar() &&
+                          pCharacter->GetTargetVehicle() != NULL;
+
     p3d::inventory->PushSection();
 
     bool currOnly = p3d::inventory->GetCurrentSectionOnly();
@@ -1157,6 +1181,23 @@ MEMTRACK_PUSH_GROUP( "CharacterManager - Puppet" );
     pCharacter->SetInCar(false);
     pCharacter->SetPuppet( new choreo::Puppet( mUniversalPose, bank, false, 0x20, 5 ) );
 
+    if( wasInCar )
+    {
+        pCharacter->SetInCar( true );
+        pCharacter->AddToWorldScene();
+        pCharacter->RemoveFromPhysics();
+        if( pCharacter->GetStateManager() != NULL &&
+            pCharacter->GetStateManager()->GetState() == CharacterAi::INCAR )
+        {
+            // SetPuppet cleared the sequencer, so re-enter InCar to
+            // reseat on the driver/passenger (or scripted) joint.
+            pCharacter->GetStateManager()->ResetState();
+        }
+        GameLog_Recordf( "CharacterManager",
+            "Model swap preserved in-car seat model='%s' anim='%s'",
+            data.modelName, data.animName );
+    }
+
     choreo::Puppet* pPuppet = pCharacter->GetPuppet();
     
     PuppetTime = radTimeGetMicroseconds() - PuppetTime;
@@ -1217,6 +1258,17 @@ void CharacterManager::GarbageCollect(bool ignoreDist)
         {
             if(mpCharacter[i])
             {
+                // A character seated in a vehicle (scripted passenger
+                // or NPC driver) is live mission state: never garbage
+                // collect it and never distance-unload its model for
+                // the dummy.  Objective Finalize marks its NPCs garbage
+                // at every stage change, which made seated passengers
+                // vanish mid-mission leaving only the driver.
+                if(mpCharacter[i]->IsInCar() &&
+                   mpCharacter[i]->GetTargetVehicle() != NULL)
+                {
+                    continue;
+                }
                 rmt::Vector charPos;
                 rmt::Vector camPos;
                 rmt::Vector distance;
