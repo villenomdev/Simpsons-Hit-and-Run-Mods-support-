@@ -95,6 +95,12 @@ protected:
 
     void UpdateNeedsResetOnSpot( float timeins );
 
+    // Round 97: a waypoint vehicle can circle forever at speed (pushed
+    // off its road, steering at a lookahead point it cannot reach), and
+    // the stuck detector only fires at near-zero speed, so it never
+    // recovers. Watch progress toward the current waypoint instead.
+    void UpdateProgressWatchdog( float timeins );
+
     void UpdateNeedToWaitForPlayer( float timeins );
 
     void PossiblyUseTurbo();
@@ -138,6 +144,11 @@ private:
     bool mCurrWayPointHasMoved : 1;
     ///////////////// Auto-resetting stuff ///////////
     bool mNeedsResetOnSpot     : 1;
+
+    // progress watchdog state (round 97)
+    float mBestDistToWaypoint;
+    float mSecondsNoProgress;
+    int mWatchdogWaypoint;
     bool mAutoResetOnDestroyed : 1;
     float mSecondsTillResetOnSpot;
     WaypointAIType mWaypointAIType;

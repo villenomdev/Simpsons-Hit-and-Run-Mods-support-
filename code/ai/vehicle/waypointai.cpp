@@ -36,6 +36,7 @@
 #include <worldsim/avatarmanager.h>
 
 #include <debug/profiler.h>
+#include <debug/gamelog.h>
 
 #include <gameflow/gameflow.h>
 
@@ -94,6 +95,9 @@ WaypointAI::WaypointAI(
     miNumLapsCompleted( 0 ),
     mCurrWayPointHasMoved( true ),
     mNeedsResetOnSpot( false ),
+    mBestDistToWaypoint( 1000000.0f ),
+    mSecondsNoProgress( 0.0f ),
+    mWatchdogWaypoint( -1 ),
     mAutoResetOnDestroyed( autoResetOnDestroyed ),
     mSecondsTillResetOnSpot( 0.0f ),
 
@@ -161,6 +165,7 @@ BEGIN_PROFILE( "WaypointAI Update" );
     UpdateSelf();
     UpdateNeedsResetOnSpot( timeins );
     FollowWaypoints();
+    UpdateProgressWatchdog( timeins );
     UpdateSegments();
     FollowRoad();
     EvadeTraffic( NULL );
@@ -720,11 +725,115 @@ void WaypointAI::UpdateNeedsResetOnSpot( float timeins )
 }
 
 
+//=============================================================================
+// WaypointAI::UpdateProgressWatchdog  (round 97)
+//=============================================================================
+// The stuck detector in VehicleAI::CheckState only fires at near-zero
+// speed. A waypoint vehicle pushed off its road (or steering at a
+// lookahead point behind a fence) keeps moving, circling at speed, and
+// never recovers: the Mr. Bean car in Mod of Stupidity m7 stage 3 did
+// exactly that by the barn while its waypoint was hundreds of meters
+// away. Watch actual progress toward the current waypoint: if the
+// distance has not improved by 5 m in 12 s of active driving, put the
+// vehicle back on the closest road, facing the waypoint, with all
+// stale path state cleared so pathfinding repopulates from scratch.
+//=============================================================================
+void WaypointAI::UpdateProgressWatchdog( float timeins )
+{
+    Vehicle* v = GetVehicle();
+    if( v == NULL || miNumWayPoints <= 0 ||
+        miCurrentWayPoint < 0 || miCurrentWayPoint >= miNumWayPoints )
+    {
+        return;
+    }
+    if( GetState() == STATE_WAITING ||
+        GetState() == STATE_WAITING_FOR_PLAYER ||
+        GetState() == STATE_LIMBO ||
+        v->mVehicleDestroyed )
+    {
+        mSecondsNoProgress = 0.0f;
+        return;
+    }
+
+    rmt::Vector myPos, wpPos;
+    v->GetPosition( &myPos );
+    mpWayPoints[ miCurrentWayPoint ].loc->GetLocation( &wpPos );
+    float dist = ( wpPos - myPos ).Magnitude();
+
+    if( mWatchdogWaypoint != miCurrentWayPoint )
+    {
+        mWatchdogWaypoint = miCurrentWayPoint;
+        mBestDistToWaypoint = dist;
+        mSecondsNoProgress = 0.0f;
+        return;
+    }
+    if( dist < mBestDistToWaypoint - 5.0f )
+    {
+        mBestDistToWaypoint = dist;
+        mSecondsNoProgress = 0.0f;
+        return;
+    }
+    if( dist < mBestDistToWaypoint )
+    {
+        mBestDistToWaypoint = dist;
+    }
+
+    mSecondsNoProgress += timeins;
+    if( mSecondsNoProgress < 12.0f || dist <= mTriggerRadius )
+    {
+        return;
+    }
+
+    GameLog_Recordf( "WaypointAI",
+        "No progress to waypoint %d for %.1fs (dist=%.1f best=%.1f pos=(%.1f,%.1f,%.1f) vehicle='%s'): resetting onto road",
+        miCurrentWayPoint, mSecondsNoProgress, dist, mBestDistToWaypoint,
+        myPos.x, myPos.y, myPos.z, v->mName ? v->mName : "?" );
+
+    // Back onto the closest road, then face the waypoint: ResetOnSpot
+    // aligns to the road in whichever direction the vehicle happened
+    // to be facing while circling, which can be exactly backwards.
+    v->ResetOnSpot( false );
+
+    rmt::Vector newPos, heading;
+    v->GetPosition( &newPos );
+    v->GetHeading( &heading );
+    heading.y = 0.0f;
+    heading.NormalizeSafe();
+    rmt::Vector toWp = wpPos - newPos;
+    toWp.y = 0.0f;
+    toWp.NormalizeSafe();
+    if( heading.DotProduct( toWp ) < 0.0f )
+    {
+        heading.Scale( -1.0f );
+        rmt::Matrix m;
+        m.Identity();
+        m.FillRotateXYZ( 0.0f, v->FacingIntoRad( heading ), 0.0f );
+        m.FillTranslate( newPos );
+        v->SetTransform( m );
+    }
+
+    // Stale path state is what kept steering at the unreachable point:
+    // drop it so UpdateSelf/FillSegments repopulate from the new spot.
+    mLastPathElement.elem = NULL;
+    mLastRoadSegment = NULL;
+    ResetSegments();
+    mCurrWayPointHasMoved = true;
+    SetState( STATE_ACCEL );
+
+    mBestDistToWaypoint = 1000000.0f;
+    mSecondsNoProgress = 0.0f;
+    mWatchdogWaypoint = -1;
+}
+
+
 void WaypointAI::ClearWaypoints()
 {
     miNumWayPoints = 0;
     miNextWayPoint = 0;
     miCurrentWayPoint = -1;
+    mBestDistToWaypoint = 1000000.0f;
+    mSecondsNoProgress = 0.0f;
+    mWatchdogWaypoint = -1;
 }
 
 void WaypointAI::AddWaypoint( Locator* loc )
@@ -749,14 +858,28 @@ void WaypointAI::AddWaypoint( Locator* loc )
 #endif
 
     RoadSegment* tmpSeg = (RoadSegment*) closestSeg;
-    float tmpSegT = RoadManager::DetermineSegmentT( locPos, tmpSeg );
-    float tmpRoadT = RoadManager::DetermineRoadT( tmpSeg, tmpSegT );
+
+    // Round 97: a far waypoint whose road zone is not streamed in yet
+    // resolves to no segment at all; dereferencing it here crashed, and
+    // a wrong-but-present segment silently sends the AI in circles.
+    // Log the resolution so the gamelog proves which segment each
+    // waypoint bound to, and keep the waypoint with a NULL element
+    // (FillPathElements already bails on NULL target) instead of
+    // dereferencing NULL.
+    GameLog_Recordf( "WaypointAI",
+        "AddWaypoint %d loc=(%.1f,%.1f,%.1f) closestSeg=%s distSqr=%.1f vehicle='%s'",
+        miNumWayPoints, locPos.x, locPos.y, locPos.z,
+        tmpSeg ? "found" : "NULL", dummy,
+        GetVehicle() ? GetVehicle()->mName : "?" );
+
+    float tmpSegT = tmpSeg ? RoadManager::DetermineSegmentT( locPos, tmpSeg ) : 0.0f;
+    float tmpRoadT = tmpSeg ? RoadManager::DetermineRoadT( tmpSeg, tmpSegT ) : 0.0f;
 
     mpWayPoints[ miNumWayPoints ].loc = loc;
     mpWayPoints[ miNumWayPoints ].seg = tmpSeg;
     mpWayPoints[ miNumWayPoints ].segT = tmpSegT;
     mpWayPoints[ miNumWayPoints ].roadT = tmpRoadT;
-    mpWayPoints[ miNumWayPoints ].elem.elem = tmpSeg->GetRoad();
+    mpWayPoints[ miNumWayPoints ].elem.elem = tmpSeg ? tmpSeg->GetRoad() : NULL;
     mpWayPoints[ miNumWayPoints ].elem.type = RoadManager::ET_NORMALROAD;
 
     miNumWayPoints += 1;
