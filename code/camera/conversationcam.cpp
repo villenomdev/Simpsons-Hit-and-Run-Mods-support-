@@ -28,6 +28,7 @@
 #include <meta/triggervolumetracker.h>
 #include <presentation/presentation.h>
 #include <worldsim/character/character.h>
+#include <debug/gamelog.h>
 
 //========================================
 // Definitions
@@ -747,6 +748,7 @@ void ConversationCam::UseNpcCam()
 void ConversationCam::OnInit()
 {
     TriggerVolumeTracker::GetInstance()->IgnoreTriggers( true );
+    GameLog_Recordf( "Zone", "ConversationCam OnInit: triggers ignored" );
 }
 
 //=============================================================================
@@ -762,5 +764,6 @@ void ConversationCam::OnInit()
 void ConversationCam::OnShutdown()
 {
     TriggerVolumeTracker::GetInstance()->IgnoreTriggers( false );
+    GameLog_Recordf( "Zone", "ConversationCam OnShutdown: triggers restored" );
     bestSideLocatorName = "";
 }
