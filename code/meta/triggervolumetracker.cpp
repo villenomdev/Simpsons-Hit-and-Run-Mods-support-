@@ -321,8 +321,25 @@ void TriggerVolumeTracker::Update( int elapsedTime )
 {
     if ( mIgnoreTriggers )
     {
-        //Do nothing
-        return;
+        // Round 92 safety: only a conversation camera may hold
+        // triggers off.  If a stage transition (dialogue ->
+        // animated cam -> stage vehicle) ever leaves the flag set
+        // with another camera active, zone streaming would stay
+        // dead for the rest of the stage and the map would run
+        // out into flat base terrain.  Recover and log it.
+        SuperCamCentral* scc = GetSuperCamManager() ? GetSuperCamManager()->GetSCC( 0 ) : NULL;
+        SuperCam* activeCam = scc ? scc->GetActiveSuperCam() : NULL;
+        if( activeCam != NULL && activeCam->GetType() != SuperCam::CONVERSATION_CAM )
+        {
+            mIgnoreTriggers = false;
+            GameLog_Recordf( "Zone",
+                "IgnoreTriggers stuck on with camera type %d, restored",
+                (int)activeCam->GetType() );
+        }
+        else
+        {
+            return;
+        }
     }
 
 BEGIN_PROFILE("Trigger Tracker");
@@ -839,9 +856,19 @@ void TriggerVolumeTracker::UnregisterLocatorTypeForAI( LocatorType::Type type, V
 //=============================================================================
 void TriggerVolumeTracker::ResetDynaloadZones()
 {
+    // Round 92: this used to remove only the FIRST active dynamic
+    // zone volume (break) and stop.  A player standing in several
+    // overlapping zone volumes kept the rest marked active across a
+    // stage teleport / vehicle spawn, so those volumes never fired
+    // "entered" again and their load lists (mod arena geometry such
+    // as 1l_m7box/m7pre1, dumped on an earlier attempt) were never
+    // reloaded: the final-boss stage ran over flat base terrain.
+    // Re-arm every dynamic zone volume; the next Update re-enters
+    // the ones the player is actually inside and streams them.
+    int removed = 0;
     for( int player = 0; player < GetGameplayManager()->GetNumPlayers(); player++ )
     {
-        for( int index = 0; index < static_cast<int>( mActiveCount[ player ] ); index++ )
+        for( int index = static_cast<int>( mActiveCount[ player ] ) - 1; index >= 0; index-- )
         {
             Locator* loc = mActiveVolumes[ player ][ index ]->GetLocator();
             if ( !loc )
@@ -852,9 +879,14 @@ void TriggerVolumeTracker::ResetDynaloadZones()
             if( loc->GetDataType() == LocatorType::DYNAMIC_ZONE )
             {
                 RemoveActive( player, index );
-                break;
+                removed++;
             }
         }
+    }
+    if( removed > 0 )
+    {
+        GameLog_Recordf( "Zone",
+            "ResetDynaloadZones re-armed %d dynamic zone volume(s)", removed );
     }
 }
 //========================================================================
