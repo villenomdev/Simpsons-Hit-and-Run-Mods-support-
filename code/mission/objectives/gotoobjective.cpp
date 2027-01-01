@@ -42,6 +42,7 @@
 
 #include <interiors/interiormanager.h>
 
+#include <debug/gamelog.h>
 #include <camera/supercammanager.h>
 #include <camera/supercamcentral.h>
 #include <camera/walkercam.h>
@@ -215,6 +216,24 @@ MEMTRACK_PUSH_GROUP( "Mission - GoToObjective" );
 
     rmt::Vector targetPosn;
     mDestinationLocator->GetLocation(&targetPosn);
+    {
+        float radius = -1.0f;
+        EventLocator* el = dynamic_cast<EventLocator*>( mDestinationLocator );
+        if ( el != NULL && el->GetNumTriggers() > 0 )
+        {
+            SphereTriggerVolume* sph =
+                dynamic_cast<SphereTriggerVolume*>( el->GetTriggerVolume( 0 ) );
+            if ( sph != NULL )
+            {
+                radius = sph->GetSphereRadius();
+            }
+        }
+        GameLog_Recordf( "Mission",
+            "Goto destination '%s' at (%.1f,%.1f,%.1f) triggerRadius=%.2f drawable='%s'",
+            mDestinationLocatorName,
+            targetPosn.x, targetPosn.y, targetPosn.z,
+            radius, mDestinationDrawableName );
+    }
     LightPath( targetPosn, mArrowPath );
 
     // if the goto objective is near the entrance of our current interior, 
