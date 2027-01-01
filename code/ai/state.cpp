@@ -228,9 +228,20 @@ void InCar::Enter( void )
     mIsDriver = (mpCharacter->GetTargetVehicle()->mpDriver == mpCharacter) ||
                 (!mpCharacter->GetTargetVehicle()->HasDriver());
 
-    rmt::Vector seat = mIsDriver ? 
-        mpCharacter->GetTargetVehicle()->GetDriverLocation() : 
-        mpCharacter->GetTargetVehicle()->GetPassengerLocation(); 
+    rmt::Vector seat = mIsDriver ?
+        mpCharacter->GetTargetVehicle()->GetDriverLocation() :
+        mpCharacter->GetTargetVehicle()->GetPassengerLocation();
+    // ASF vehicle character: sit on the scripted joint at the
+    // scripted rotation instead of the single passenger seat, so
+    // several passengers each keep their own place in the car.
+    const char* seatJoint = mpCharacter->GetVehicleSeatJoint();
+    if( seatJoint[0] != '\0' &&
+        mpCharacter->GetTargetVehicle()->GetJointLocation( seatJoint, seat ) )
+    {
+        mIsDriver = ( strcmp( seatJoint, "dl" ) == 0 );
+        mpCharacter->SetFacingDir(
+            mpCharacter->GetVehicleSeatRotation() * rmt::PI / 180.0f );
+    }
 
     bool busy = mpCharacter->GetActionController()->IsBusy();
 
@@ -316,6 +327,15 @@ void InCar::SequenceAction( void )
     else
     {
         seatPos = pVehicle->GetPassengerLocation();
+    }
+    const char* seatJoint = mpCharacter->GetVehicleSeatJoint();
+    if( seatJoint[0] != '\0' )
+    {
+        rmt::Vector jointPos;
+        if( pVehicle->GetJointLocation( seatJoint, jointPos ) )
+        {
+            seatPos = jointPos;
+        }
     }
     seatPos.y = localPos.y;
     mpCharacter->GetPuppet()->SetPosition(seatPos);
