@@ -187,6 +187,32 @@ public:
     void RegisterStageVehicleCharacter( const char* charName );
     void UnregisterStageVehicleCharacter( const char* charName );
 
+    // Active scripted vehicle passengers persist across stages until
+    // RemoveStageVehicleCharacter or mission finalize.  Later stages
+    // (follow, dialogue, goto) do not repeat AddStageVehicleCharacter,
+    // so without this registry nothing re-seats a passenger whose
+    // objective NPC was marked garbage / unseated at a stage change,
+    // and they vanish mid-mission leaving only the driver.
+    struct ActiveStageVehicleChar
+    {
+        char vehicleName[ 32 ];
+        char charName[ 32 ];
+        char joint[ 32 ];
+        float rotation;
+        int addedStage;
+    };
+    void RegisterActiveStageVehicleCharacter( const char* vehicleName,
+                                              const char* charName,
+                                              const char* joint,
+                                              float rotation,
+                                              int addedStage );
+    void UnregisterActiveStageVehicleCharacter( const char* charName );
+    int GetNumActiveStageVehicleCharacters() const { return mNumActiveStageVehicleChars; }
+    const ActiveStageVehicleChar& GetActiveStageVehicleCharacter( int i ) const
+    {
+        return mActiveStageVehicleChars[ i ];
+    }
+
 public:
     bool mIsStreetRace1Or2;
 
@@ -288,9 +314,11 @@ private:
 
     int mNumValidFailureHints;
 
-    static const int MAX_MISSION_STAGE_VEHICLE_CHARS = 8;
+    static const int MAX_MISSION_STAGE_VEHICLE_CHARS = 16;
     char mStageVehicleCharNames[ MAX_MISSION_STAGE_VEHICLE_CHARS ][ 32 ];
     int mNumStageVehicleCharNames;
+    ActiveStageVehicleChar mActiveStageVehicleChars[ MAX_MISSION_STAGE_VEHICLE_CHARS ];
+    int mNumActiveStageVehicleChars;
 
 };
 

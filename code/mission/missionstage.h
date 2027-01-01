@@ -338,7 +338,7 @@ public:
     void AddDisabledTrigger( const char* name );
     bool IsTriggerDisabled( const char* name ) const;
 
-    void AddStageVehicleCharacter( const char* vehicleName, const char* charName );
+    void AddStageVehicleCharacter( const char* vehicleName, const char* charName, const char* joint = NULL, float rotation = 180.0f );
     void RemoveStageVehicleCharacter( const char* vehicleName, const char* charName );
 
     void SetIsCheckpoint( bool isCheckpoint ) { mbIsCheckpoint = isCheckpoint; }
@@ -569,9 +569,11 @@ private:
     static const int MAX_STAGE_VEHICLE_CHARS = 6;
     struct StageVehicleCharInfo
     {
-        StageVehicleCharInfo() : remove( false ) { vehicleName[0] = '\0'; charName[0] = '\0'; }
+        StageVehicleCharInfo() : remove( false ), rotation( 180.0f ) { vehicleName[0] = '\0'; charName[0] = '\0'; joint[0] = '\0'; }
         char vehicleName[ 32 ];
         char charName[ 32 ];
+        char joint[ 32 ];
+        float rotation;
         bool remove;
     };
     int mNumStageVehicleChars;

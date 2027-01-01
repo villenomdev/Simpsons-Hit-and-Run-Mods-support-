@@ -715,6 +715,12 @@ MEMTRACK_PUSH_GROUP( "MissionManager - Loading" );
             mission->Initialize( GetCurrentMissionHeap() );
             
             mLoadingState = STATE_WAIT_FOR_DYNALOAD;
+            // A scripted mission vehicle left as current by the
+            // previous attempt is not a hijacked traffic car:
+            // restore the player's car before the clear below
+            // deletes it (retry stage 0 then resolved "current"
+            // to the stage vehicle and passengers never seated).
+            RestorePlayerCarAsCurrent( "mission dynaload" );
             //chuck remove the default vehicle if user has selected a traffic car as current car
 
             if ( GetCurrentVehicle() != mVehicleSlots[eDefaultCar].mp_vehicle)
@@ -884,6 +890,7 @@ MEMTRACK_PUSH_GROUP( "MissionManager - Loading" );
                 // if the user is using something other than their default car at the start of these missions then remove them.
                 if(pCurrentMission->IsSundayDrive() != true )
                 {
+                    RestorePlayerCarAsCurrent( "mission start" );
                     //also remove the user default car if they have hijacked a traffic or parked car or etc so as not to impede the race
                     if (GetCurrentVehicle() != mVehicleSlots[eDefaultCar].mp_vehicle)
                     {

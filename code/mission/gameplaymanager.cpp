@@ -686,6 +686,9 @@ void GameplayManager::PlaceCharacterAtLocator( Character* character,
     static rmt::Vector sStageTeleportAnchor( 0.0f, 0.0f, 0.0f );
     static float sStageTeleportRotation = 0.0f;
     static bool sStageTeleportAnchorValid = false;
+    extern rmt::Vector gCustomAreaReturnPos;
+    extern float gCustomAreaReturnRotation;
+    extern bool gCustomAreaReturnValid;
     rmt::Vector before;
     character->GetPosition( before );
     rmt::Vector delta;
@@ -699,6 +702,16 @@ void GameplayManager::PlaceCharacterAtLocator( Character* character,
         delta.Magnitude(), isPlayer ? 1 : 0 );
     if( isPlayer && locator != NULL && delta.MagnitudeSqr() > 50.0f * 50.0f )
     {
+        // Round 77: remember where the player came from, unless
+        // this is another long hop inside the same custom area.
+        rmt::Vector fromOldAnchor;
+        fromOldAnchor.Sub( before, sStageTeleportAnchor );
+        if( !sStageTeleportAnchorValid || fromOldAnchor.MagnitudeSqr() > 250.0f * 250.0f )
+        {
+            gCustomAreaReturnPos = before;
+            gCustomAreaReturnRotation = character->GetFacingDir();
+            gCustomAreaReturnValid = true;
+        }
         sStageTeleportAnchor = pos;
         sStageTeleportRotation = rotation;
         sStageTeleportAnchorValid = true;
@@ -735,6 +748,7 @@ void GameplayManager::PlaceCharacterAtLocator( Character* character,
         if( fromAnchor.MagnitudeSqr() > 250.0f * 250.0f )
         {
             sStageTeleportAnchorValid = false;
+            gCustomAreaReturnValid = false;
             // Round 76: leaving the custom area restores the
             // authored exterior sun ambient exactly.
             p3d::inventory->PushSection();
@@ -771,6 +785,55 @@ void GameplayManager::PlaceCharacterAtLocator( Character* character,
 rmt::Vector gStageTeleportAnchor( 0.0f, 0.0f, 0.0f );
 float gStageTeleportRotation = 0.0f;
 bool gStageTeleportAnchorValid = false;
+rmt::Vector gCustomAreaReturnPos( 0.0f, 0.0f, 0.0f );
+float gCustomAreaReturnRotation = 0.0f;
+bool gCustomAreaReturnValid = false;
+
+// Round 77: cancelling/finishing a mission inside a stage-teleport
+// custom area left the player there: the next mission loaded, but
+// nothing teleported back or cleared the anchor/ambient boost.
+void GameplayManager::ExitCustomAreaIfNeeded()
+{
+    if( !gStageTeleportAnchorValid )
+    {
+        return;
+    }
+    Character* player = GetCharacterManager() ? GetCharacterManager()->GetCharacter( 0 ) : NULL;
+    rmt::Vector playerPos( 0.0f, 0.0f, 0.0f );
+    bool nearAnchor = false;
+    if( player )
+    {
+        player->GetPosition( playerPos );
+        rmt::Vector d; d.Sub( playerPos, gStageTeleportAnchor );
+        nearAnchor = d.MagnitudeSqr() < 250.0f * 250.0f;
+    }
+    gStageTeleportAnchorValid = false;
+    // Restore authored exterior sun ambient.
+    p3d::inventory->PushSection();
+    p3d::inventory->SelectSection( "Default" );
+    tLightGroup* sun = p3d::find<tLightGroup>( "sun" );
+    p3d::inventory->PopSection();
+    RenderLayer* rl = GetRenderManager() ? GetRenderManager()->mpLayer( RenderEnums::LevelSlot ) : NULL;
+    if( sun && rl && rl->pView( 0 ) )
+    {
+        sun->SetViewLights( rl->pView( 0 ) );
+    }
+    if( player && nearAnchor && gCustomAreaReturnValid )
+    {
+        GameLog_Recordf( "Interior",
+            "Custom-area exit on mission finalize: (%.1f,%.1f,%.1f) -> return (%.1f,%.1f,%.1f)",
+            playerPos.x, playerPos.y, playerPos.z,
+            gCustomAreaReturnPos.x, gCustomAreaReturnPos.y, gCustomAreaReturnPos.z );
+        player->RelocateAndReset( gCustomAreaReturnPos, gCustomAreaReturnRotation );
+    }
+    else
+    {
+        GameLog_Recordf( "Interior",
+            "Custom-area state cleared on mission finalize (near=%d returnValid=%d)",
+            nearAnchor ? 1 : 0, gCustomAreaReturnValid ? 1 : 0 );
+    }
+    gCustomAreaReturnValid = false;
+}
 
 bool GameplayManager::GetStageTeleportAnchor( rmt::Vector& pos, float& rotation )
 {
@@ -1974,6 +2037,68 @@ void GameplayManager::SetCurrentVehicle(Vehicle* vehicle)
         //
         GetSoundManager()->LoadCarSound( vehicle, true );
     }
+}
+
+// A stage that puts the player in a scripted mission vehicle
+// (motorbike, launcher truck, ...) promotes it to mCurrentVehicle
+// so control/HUD/driver reseats follow it.  That promotion must not
+// survive the mission: on fail/cancel/retry the loading states
+// clear the default slot whenever current != default (the vanilla
+// "player hijacked a traffic car" rule), so the player's own car
+// was deleted, stage 0 resolved "current" to the leftover stage
+// vehicle, and its passenger joints (wl/hl) do not exist there --
+// car and passengers never appeared on the retry (build 195 log:
+// first entry frgree_v seated, retry after failing in hnlan_v put
+// the player in hnlan_v, wall/hank NOT FOUND).  Restore the
+// player's slot car as current before those clears.  A hijacked
+// traffic/parked car is not a mission vehicle and keeps the
+// vanilla behaviour; a forced car lives in eOtherCar and is
+// already the player's slot car here.
+bool GameplayManager::RestorePlayerCarAsCurrent( const char* reason )
+{
+    Vehicle* current = mCurrentVehicle;
+    if ( current == NULL ||
+         current == mVehicleSlots[ eDefaultCar ].mp_vehicle ||
+         current == mVehicleSlots[ eOtherCar ].mp_vehicle )
+    {
+        return false;
+    }
+    bool isMissionVehicle = false;
+    for ( int i = 0; i < MAX_MISSION_VEHICLE_SLOTS; ++i )
+    {
+        if ( mMissionVehicleSlots[ i ].vehicle == current ||
+             ( current->mName != NULL &&
+               mMissionVehicleSlots[ i ].name[ 0 ] != '\0' &&
+               strcmp( current->mName, mMissionVehicleSlots[ i ].name ) == 0 ) )
+        {
+            isMissionVehicle = true;
+            break;
+        }
+    }
+    if ( !isMissionVehicle )
+    {
+        return false;
+    }
+    Vehicle* own = mVehicleSlots[ eDefaultCar ].mp_vehicle;
+    if ( own == NULL )
+    {
+        own = mVehicleSlots[ eOtherCar ].mp_vehicle;
+    }
+    if ( own == NULL )
+    {
+        GameLog_Recordf( "GameplayManager",
+            "Current vehicle '%s' is a mission vehicle but no player slot car to restore (%s)",
+            current->mName != NULL ? current->mName : "(null)",
+            reason != NULL ? reason : "" );
+        return false;
+    }
+    GameLog_Recordf( "GameplayManager",
+        "Restored player car '%s' as current, mission vehicle '%s' no longer current (%s)",
+        own->mName != NULL ? own->mName : "(null)",
+        current->mName != NULL ? current->mName : "(null)",
+        reason != NULL ? reason : "" );
+    SetCurrentVehicle( own );
+    return true;
 }
 
 //Call this to free memory taken up by player car if it was loaded with LoadDisposeable Car.

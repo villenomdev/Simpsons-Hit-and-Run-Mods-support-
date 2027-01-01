@@ -5967,7 +5967,10 @@ void MissionScriptLoader::AddStageVehicleCharacter( int argc, const char** argv 
 {
     if ( argc >= 3 && spInstance != NULL && spInstance->mpStage != NULL )
     {
-        spInstance->mpStage->AddStageVehicleCharacter( argv[ 1 ], argv[ 2 ] );
+        // ASF: AddStageVehicleCharacter(car, character, [joint, rotation])
+        const char* joint = ( argc >= 4 ) ? argv[ 3 ] : NULL;
+        float rotation = ( argc >= 5 ) ? (float)atof( argv[ 4 ] ) : 180.0f;
+        spInstance->mpStage->AddStageVehicleCharacter( argv[ 1 ], argv[ 2 ], joint, rotation );
     }
 }
 

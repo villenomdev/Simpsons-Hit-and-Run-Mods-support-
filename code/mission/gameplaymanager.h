@@ -244,6 +244,7 @@ public:
     void PlaceCharacterAtLocator( Character* character, Locator* locator );
     // Round 75: anchor of a long stage teleport (mod custom area).
     bool GetStageTeleportAnchor( rmt::Vector& pos, float& rotation );
+    void ExitCustomAreaIfNeeded();
 
     void PlaceVehicleAtLocator( Vehicle* vehicle, CarStartLocator* locator );
     void PlaceVehicleAtLocation( Vehicle* vehicle, rmt::Vector pos, float rotation );
@@ -313,6 +314,10 @@ public:
     
     //sets the mCurrentVehicle ptr.
     void SetCurrentVehicle(Vehicle* vehicle);
+    // If a scripted mission vehicle was promoted to current while
+    // the player drove it, hand "current" back to the player's own
+    // slot car at a mission boundary.  Returns true when restored.
+    bool RestorePlayerCarAsCurrent( const char* reason );
     void UnregisterVehicleHUDIcon(void);
 
     //Removes the current car from the inventory and releases the vehicle

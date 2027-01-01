@@ -81,6 +81,35 @@
 
 static char s_SavedPlayerModel[ 32 ] = "";
 static char s_SavedPlayerAnim[ 32 ] = "";
+
+// The player's own car (default/other slot), as opposed to a scripted
+// stage vehicle the player was temporarily put in (launcher truck,
+// motorbike, ...).  ASF "current" means the player's car; when a
+// stage hides the scripted vehicle and places the player in
+// "current", resolving it to the hidden stage vehicle kept the
+// player in the truck for the rest of the mission: the scripted
+// passenger joints (warwal/warhom/warhan) do not exist on it, so
+// passengers stood in the bed, Hank never appeared and the bomb
+// stages ran in the wrong vehicle.
+static Vehicle* PlayerSlotVehicle( Vehicle* exclude )
+{
+    GameplayManager* gm = GetGameplayManager();
+    if ( gm == NULL )
+    {
+        return NULL;
+    }
+    Vehicle* v = gm->GetVehicleInSlot( GameplayManager::eDefaultCar );
+    if ( v != NULL && v != exclude )
+    {
+        return v;
+    }
+    v = gm->GetVehicleInSlot( GameplayManager::eOtherCar );
+    if ( v != NULL && v != exclude )
+    {
+        return v;
+    }
+    return NULL;
+}
 #include <roads/roadsegment.h>
 #include <roads/intersection.h>
 
@@ -1330,7 +1359,27 @@ void MissionStage::Reset()
         {
             mCharacters[ i ].character = GetCharacterManager()->
                 GetCharacterByName( mCharacters[ i ].name );
-            rAssert( mCharacters[ i ].character != NULL );
+            if ( mCharacters[ i ].character == NULL )
+            {
+                // Never dereference a missing stage character: on a
+                // retry after failing deep in a model-swap mission
+                // the lookup returned NULL and AddRef crashed the
+                // game (build 193).  A "current"-vehicle stage
+                // character is the player; anything else is logged
+                // and skipped instead of closing the game.
+                GameLog_Recordf( "MissionStage",
+                    "Stage character '%s' NOT FOUND at stage init (vehicle '%s')",
+                    mCharacters[ i ].name, mCharacters[ i ].VehicleName );
+                if ( strcmp( mCharacters[ i ].VehicleName, "current" ) == 0 )
+                {
+                    mCharacters[ i ].character =
+                        GetCharacterManager()->GetCharacter( 0 );
+                }
+                if ( mCharacters[ i ].character == NULL )
+                {
+                    continue;
+                }
+            }
             mCharacters[ i ].character->AddRef();
         }
 
@@ -1338,6 +1387,35 @@ void MissionStage::Reset()
         if (strcmp(mCharacters[ i ].VehicleName,"current") ==0)
         {
             mCharacters[ i ].vehicle= GetGameplayManager()->GetCurrentVehicle();
+            // If this stage moves/hides the vehicle the player is
+            // currently in (ActivateVehicle to a hide locator) and
+            // places the player in "current", "current" is the
+            // player's own car again, not the hidden stage vehicle.
+            // VehicleInfoInitialize already moved the stage vehicle
+            // away; resolving "current" to it teleported it back
+            // and poisoned every later "current" in the mission.
+            if ( mCharacters[ i ].vehicle != NULL )
+            {
+                for ( int v = 0; v < mNumVehicles; ++v )
+                {
+                    if ( mVehicles[ v ].vehicle == mCharacters[ i ].vehicle &&
+                         mVehicles[ v ].spawn != NULL )
+                    {
+                        Vehicle* own = PlayerSlotVehicle( mCharacters[ i ].vehicle );
+                        if ( own != NULL )
+                        {
+                            GameLog_Recordf( "MissionStage",
+                                "Stage character '%s' vehicle 'current' restored to player car '%s' (stage vehicle '%s' moved by this stage)",
+                                mCharacters[ i ].name,
+                                own->mName,
+                                mCharacters[ i ].vehicle->mName );
+                            mCharacters[ i ].vehicle = own;
+                            GetGameplayManager()->SetCurrentVehicle( own );
+                        }
+                        break;
+                    }
+                }
+            }
         }
 
 
@@ -1367,9 +1445,25 @@ void MissionStage::Reset()
 
             if ( mCharacters[ i ].locator == NULL )
             {
-                GetAvatarManager()->PutCharacterInCar( 
-                    mCharacters[ i ].character, 
+                GameLog_Recordf( "MissionStage",
+                    "Stage character '%s' put in vehicle '%s' at (%.1f,%.1f,%.1f)",
+                    mCharacters[ i ].name, mCharacters[ i ].vehicle->mName,
+                    spawnLoc.x, spawnLoc.y, spawnLoc.z );
+                GetAvatarManager()->PutCharacterInCar(
+                    mCharacters[ i ].character,
                     mCharacters[ i ].vehicle );
+                if ( mCharacters[ i ].character ==
+                         GetCharacterManager()->GetCharacter( 0 ) &&
+                     mCharacters[ i ].vehicle !=
+                         GetGameplayManager()->GetCurrentVehicle() )
+                {
+                    // Scripted player vehicle for this stage (e.g. the
+                    // motorbike): it must become the current vehicle,
+                    // or later driver reseats/HUD/control keep using
+                    // the previous stage's car.
+                    GetGameplayManager()->SetCurrentVehicle(
+                        mCharacters[ i ].vehicle );
+                }
             }
             else
             {
@@ -1448,8 +1542,18 @@ void MissionStage::Reset()
     if ( mStageCharacterModel[0] != '\0' )
     {
         Character* player = GetCharacterManager()->GetCharacter( 0 );
-        if ( player != NULL && GetCharacterManager()->IsModelLoaded( mStageCharacterModel ) )
+        if ( player != NULL )
         {
+            // Do not gate on IsModelLoaded: SwapData loads async and
+            // the completion callback installs the real puppet, while
+            // gating silently kept the old driver model whenever the
+            // stage model was not resident yet.
+            GameLog_Recordf( "MissionStage",
+                "Stage character model '%s' anim '%s' loaded=%d inCar=%d",
+                mStageCharacterModel,
+                mStageCharacterAnim[0] != '\0' ? mStageCharacterAnim : "(current)",
+                GetCharacterManager()->IsModelLoaded( mStageCharacterModel ) ? 1 : 0,
+                player->IsInCar() ? 1 : 0 );
             if ( s_SavedPlayerModel[0] == '\0' )
             {
                 const char* curModel = GetCharacterManager()->GetModelName( player );
@@ -1467,6 +1571,11 @@ void MissionStage::Reset()
             }
             const char* anim = mStageCharacterAnim[0] != '\0' ? mStageCharacterAnim
                 : GetCharacterManager()->GetAnimName( player );
+            // The swapped player is the driver for this stage.  Clear
+            // any scripted passenger-seat override left on the player
+            // entity (including from a previous attempt) so the
+            // preserved in-car reseat uses the driver location.
+            player->ClearVehicleSeat();
             GetCharacterManager()->SwapData( player, mStageCharacterModel, anim );
         }
     }
@@ -1486,9 +1595,14 @@ void MissionStage::Reset()
         }
     }
 
-    ApplyStageVehicleCharacters();
+    mObjective->Initialize();
 
-    mObjective->Initialize();   
+    // ASF vehicle characters must be seated after the objective
+    // initializes: objective NPC setup relocates its NPCs to their
+    // scripted locators, which used to undo the seating done before
+    // it and leave passengers standing at their locator instead of
+    // riding in the car (Hank/Wallace in The Homicidal Beaniac).
+    ApplyStageVehicleCharacters();
 
     int j;
     for( j = 0; j < mNumConditions; j++ )
@@ -2894,7 +3008,7 @@ void MissionStage::RestoreDisabledTriggers()
     }
 }
 
-void MissionStage::AddStageVehicleCharacter( const char* vehicleName, const char* charName )
+void MissionStage::AddStageVehicleCharacter( const char* vehicleName, const char* charName, const char* joint, float rotation )
 {
     if ( vehicleName == NULL || charName == NULL || mNumStageVehicleChars >= MAX_STAGE_VEHICLE_CHARS )
     {
@@ -2905,6 +3019,10 @@ void MissionStage::AddStageVehicleCharacter( const char* vehicleName, const char
     info.vehicleName[ sizeof( info.vehicleName ) - 1 ] = '\0';
     strncpy( info.charName, charName, sizeof( info.charName ) - 1 );
     info.charName[ sizeof( info.charName ) - 1 ] = '\0';
+    strncpy( info.joint, ( joint != NULL && joint[0] != '\0' ) ? joint : "pl",
+             sizeof( info.joint ) - 1 );
+    info.joint[ sizeof( info.joint ) - 1 ] = '\0';
+    info.rotation = rotation;
     info.remove = false;
     mNumStageVehicleChars++;
 }
@@ -2924,77 +3042,503 @@ void MissionStage::RemoveStageVehicleCharacter( const char* vehicleName, const c
     mNumStageVehicleChars++;
 }
 
+// Resolve a scripted vehicle passenger without confusing it with the
+// player entity after SetStageCharacterModel.  Example: the player
+// entity is still named "homer" while wearing the "wall" model and
+// driving; AddStageVehicleCharacter(..., "homer", rear joint) means a
+// separate Homer NPC in the back, not moving the Wallace driver there.
+//
+// Round 88 gated the split on the saved pre-swap model being exactly
+// the scripted name; the build 185 gamelog shows that never fired
+// (no separate-NPC line, player seated on the rear joint), because
+// the saved model is whatever skin/costume name the player wore,
+// not necessarily the scripted character name.  The reliable signal
+// is the swap itself: this stage (or a still-active earlier stage)
+// replaced the player model with a different character, so a
+// scripted passenger carrying the player entity's name is that
+// original character as a separate NPC.  An already-created split
+// NPC is always reused, including by remove entries in later stages
+// that no longer carry the model command.
+static Character* ResolveStageVehicleCharacter( const char* charName, bool create,
+                                                const char* stageModel )
+{
+    char npcName[ 64 ];
+    snprintf( npcName, sizeof( npcName ), "%s_stageveh", charName );
+    Character* splitNpc = GetCharacterManager()->GetCharacterByName( npcName );
+    if ( splitNpc != NULL )
+    {
+        // Reused split NPC (retry/cancel): keep the player's real
+        // pre-swap skin, not the scripted default model.  Build 186
+        // seated Homer in the rear but in the default 'homer' model
+        // while savedModel was the purchased skin 'h_undrwr'.
+        if ( create && s_SavedPlayerModel[0] != '\0' )
+        {
+            const char* cur = GetCharacterManager()->GetModelName( splitNpc );
+            if ( cur == NULL || strcmp( cur, s_SavedPlayerModel ) != 0 )
+            {
+                GetCharacterManager()->SwapData( splitNpc, s_SavedPlayerModel, "npd" );
+                GameLog_Recordf( "MissionStage",
+                    "Stage vehicle split NPC '%s' model restored to saved skin '%s'",
+                    npcName, s_SavedPlayerModel );
+            }
+        }
+        return splitNpc;
+    }
+    Character* ch = GetCharacterManager()->GetCharacterByName( charName );
+    Character* player = GetCharacterManager()->GetCharacter( 0 );
+    if ( ch != NULL && ch == player )
+    {
+        const char* playerModel = GetCharacterManager()->GetModelName( player );
+        bool stageSwap = stageModel != NULL && stageModel[0] != '\0' &&
+                         strcmp( stageModel, charName ) != 0;
+        bool activeSwap = s_SavedPlayerModel[0] != '\0' &&
+                          ( playerModel == NULL ||
+                            strcmp( playerModel, charName ) != 0 );
+        GameLog_Recordf( "MissionStage",
+            "Stage vehicle character '%s' resolves to player "
+            "(stageModel='%s' playerModel='%s' savedModel='%s' split=%d)",
+            charName,
+            stageModel != NULL ? stageModel : "(null)",
+            playerModel != NULL ? playerModel : "(null)",
+            s_SavedPlayerModel,
+            ( stageSwap || activeSwap ) ? 1 : 0 );
+        if ( stageSwap || activeSwap )
+        {
+            ch = NULL;
+            if ( create )
+            {
+                const char* npcModel = s_SavedPlayerModel[0] != '\0'
+                    ? s_SavedPlayerModel : charName;
+                ch = GetCharacterManager()->AddCharacter(
+                    CharacterManager::NPC, npcName, npcModel, "npd", NULL );
+                GameLog_Recordf( "MissionStage",
+                    "Stage vehicle character '%s' is separate NPC '%s' model '%s' (player model '%s')",
+                    charName, npcName, npcModel,
+                    playerModel != NULL ? playerModel : "(null)" );
+            }
+        }
+    }
+    else if ( ch == NULL && create )
+    {
+        ch = GetCharacterManager()->AddCharacter(
+            CharacterManager::NPC, charName, charName, "npd", NULL );
+    }
+    return ch;
+}
+
+// Seat one scripted passenger.  Returns the seated character or NULL.
+// Logical names only: Character::GetName() is "NO_NAME_TEXT" in
+// release builds, so registering that made mission cleanup find
+// nothing and a split passenger survived into the next attempt.
+static Character* SeatStageVehicleCharacter( const char* vehicleName,
+                                             const char* charName,
+                                             const char* joint,
+                                             float rotation,
+                                             const char* stageModel,
+                                             bool forceReseat )
+{
+    bool isCurrent = ( strcmp( vehicleName, "current" ) == 0 );
+    Vehicle* vehicle = isCurrent ?
+        GetGameplayManager()->GetCurrentVehicle() :
+        GetGameplayManager()->GetMissionVehicleByName( vehicleName );
+    if ( vehicle == NULL && !isCurrent )
+    {
+        vehicle = GetVehicleCentral()->GetVehicleByName( vehicleName );
+    }
+    if ( vehicle == NULL )
+    {
+        GameLog_Recordf( "MissionStage",
+            "Stage vehicle character '%s' vehicle '%s' NOT FOUND, not seated",
+            charName, vehicleName );
+        return NULL;
+    }
+    rmt::Vector seatPos;
+    if ( !vehicle->GetJointLocation( joint, seatPos ) )
+    {
+        // "current" with a joint the current vehicle does not have,
+        // but the player's own car does: the script is seating
+        // passengers in the player's car while a scripted stage
+        // vehicle (truck/motorbike) is still marked current.
+        // Restore the player's car as current and seat there,
+        // instead of dropping every passenger for the rest of the
+        // mission.  A joint missing everywhere keeps ASF semantics.
+        if ( isCurrent )
+        {
+            Vehicle* own = PlayerSlotVehicle( vehicle );
+            rmt::Vector ownSeat;
+            if ( own != NULL && own->GetJointLocation( joint, ownSeat ) )
+            {
+                GameLog_Recordf( "MissionStage",
+                    "Stage vehicle character '%s' joint '%s' missing on current '%s', restored player car '%s' as current",
+                    charName, joint, vehicle->mName, own->mName );
+                vehicle = own;
+                seatPos = ownSeat;
+                GetGameplayManager()->SetCurrentVehicle( own );
+            }
+        }
+        if ( !vehicle->GetJointLocation( joint, seatPos ) )
+        {
+            // ASF: a missing joint means the character is not
+            // added to the car at all.
+            GameLog_Recordf( "MissionStage",
+                "Stage vehicle character '%s' joint '%s' NOT FOUND on '%s', not seated",
+                charName, joint, vehicleName );
+            return NULL;
+        }
+    }
+    Character* ch = ResolveStageVehicleCharacter( charName, true, stageModel );
+    if ( ch == NULL )
+    {
+        return NULL;
+    }
+    bool alreadySeated = ch->IsInCar() &&
+        ch->GetTargetVehicle() == vehicle &&
+        ch->GetStateManager()->GetState() == CharacterAi::INCAR &&
+        strcmp( ch->GetVehicleSeatJoint(), joint ) == 0;
+    if ( alreadySeated && !forceReseat )
+    {
+        // Persisting passenger still correctly seated: only re-assert
+        // the lifecycle protections below.
+        ch->AddToWorldScene();
+        if ( ch->IsNPC() )
+        {
+            GetCharacterManager()->SetGarbage( ch, false );
+            ch->mbAllowUnload = false;
+        }
+        return ch;
+    }
+    if ( ch->IsNPC() )
+    {
+        static_cast<NPCController*>( ch->GetController() )->TransitToState( NPCController::NONE );
+        // A seated passenger is mission state, not ambient clutter:
+        // objective Finalize marks its NPCs garbage and the distance
+        // unload swaps far models for the dummy, either of which made
+        // passengers vanish while following the van.
+        GetCharacterManager()->SetGarbage( ch, false );
+        ch->mbAllowUnload = false;
+    }
+    bool hadDriver = vehicle->HasDriver();
+    bool tempPhantom = ( isCurrent && !hadDriver );
+    if ( tempPhantom )
+    {
+        vehicle->SetPhantomDriver( true );
+    }
+    ch->SetVehicleSeat( joint, rotation );
+    ch->SetTargetVehicle( vehicle );
+    ch->AddToWorldScene();
+    if ( ch->GetStateManager()->GetState() == CharacterAi::INCAR )
+    {
+        // Already in-car (retry/reset, or the objective
+        // relocated the NPC): SetState would be a no-op
+        // and keep the old seat, so re-enter InCar.
+        ch->GetStateManager()->ResetState();
+    }
+    else
+    {
+        ch->GetStateManager()->SetState<CharacterAi::InCar>();
+    }
+    GameLog_Recordf( "MissionStage",
+        "Stage vehicle character '%s' seated in '%s' joint '%s' rotation %.0f seat (%.2f,%.2f,%.2f) isPlayer=%d",
+        charName, vehicleName, joint, rotation,
+        seatPos.x, seatPos.y, seatPos.z,
+        ch == GetCharacterManager()->GetCharacter( 0 ) ? 1 : 0 );
+    if ( tempPhantom )
+    {
+        vehicle->SetPhantomDriver( false );
+    }
+    // A jointed stage-vehicle character is a passenger (default joint
+    // "pl", sidecar joints "wl"/"hl", ...), never the driver.  The
+    // old code promoted the first seated passenger to driver of a
+    // named vehicle, so Homer became driver of the motorbike while
+    // the player was reseated in the previous current car and the
+    // bike never appeared as the player vehicle.
+    (void)hadDriver;
+    return ch;
+}
+
 void MissionStage::ApplyStageVehicleCharacters()
 {
     Mission* currMission = GetGameplayManager() ? GetGameplayManager()->GetCurrentMission() : NULL;
+    int stageIndex = currMission ? currMission->GetCurrentStageIndex() : -1;
     for ( int i = 0; i < mNumStageVehicleChars; ++i )
     {
         StageVehicleCharInfo& info = mStageVehicleChars[i];
-        bool isCurrent = ( strcmp( info.vehicleName, "current" ) == 0 );
-        Vehicle* vehicle = isCurrent ?
-            GetGameplayManager()->GetCurrentVehicle() :
-            GetGameplayManager()->GetMissionVehicleByName( info.vehicleName );
-        if ( vehicle == NULL && !isCurrent )
-        {
-            vehicle = GetVehicleCentral()->GetVehicleByName( info.vehicleName );
-        }
-
         if ( info.remove )
         {
-            Character* ch = GetCharacterManager()->GetCharacterByName( info.charName );
-            if ( ch != NULL )
+            Character* ch = ResolveStageVehicleCharacter( info.charName, false,
+                                                          mStageCharacterModel );
+            if ( ch != NULL &&
+                 ch != GetCharacterManager()->GetCharacter( 0 ) )
             {
+                Vehicle* vehicle = ch->GetTargetVehicle();
                 if ( vehicle != NULL && vehicle->GetDriver() == ch )
                 {
                     vehicle->SetDriver( NULL );
                 }
+                ch->ClearVehicleSeat();
                 ch->SetTargetVehicle( NULL );
+                ch->mbAllowUnload = true;
                 if ( !ch->IsAmbient() )
                 {
                     GetCharacterManager()->RemoveCharacter( ch );
                 }
             }
+            GameLog_Recordf( "MissionStage",
+                "Stage vehicle character '%s' removed found=%d",
+                info.charName, ch != NULL ? 1 : 0 );
             if ( currMission != NULL )
             {
+                char splitName[ 64 ];
+                snprintf( splitName, sizeof( splitName ), "%s_stageveh",
+                          info.charName );
                 currMission->UnregisterStageVehicleCharacter( info.charName );
+                currMission->UnregisterStageVehicleCharacter( splitName );
+                currMission->UnregisterActiveStageVehicleCharacter( info.charName );
             }
         }
-        else if ( vehicle != NULL )
+        else
         {
-            Character* ch = GetCharacterManager()->GetCharacterByName( info.charName );
-            if ( ch == NULL )
+            Character* ch = SeatStageVehicleCharacter(
+                info.vehicleName, info.charName, info.joint, info.rotation,
+                mStageCharacterModel, true );
+            if ( currMission != NULL && ch != NULL && ch->IsNPC() )
             {
-                ch = GetCharacterManager()->AddCharacter( CharacterManager::NPC, info.charName, info.charName, "npd", NULL );
-            }
-            if ( ch != NULL )
-            {
-                if ( ch->IsNPC() )
-                {
-                    static_cast<NPCController*>( ch->GetController() )->TransitToState( NPCController::NONE );
-                }
-                bool hadDriver = vehicle->HasDriver();
-                bool tempPhantom = ( isCurrent && !hadDriver );
-                if ( tempPhantom )
-                {
-                    vehicle->SetPhantomDriver( true );
-                }
-                ch->SetTargetVehicle( vehicle );
-                ch->AddToWorldScene();
-                ch->GetStateManager()->SetState<CharacterAi::InCar>();
-                if ( tempPhantom )
-                {
-                    vehicle->SetPhantomDriver( false );
-                }
-                else if ( !hadDriver && !isCurrent )
-                {
-                    vehicle->SetDriver( ch );
-                    ch->SetRole( Character::ROLE_DRIVER );
-                }
-                if ( currMission != NULL )
+                // Register logical names: the scripted name and, for a
+                // split passenger, "<name>_stageveh".  Never GetName()
+                // ("NO_NAME_TEXT" in release) and never the player.
+                char splitName[ 64 ];
+                snprintf( splitName, sizeof( splitName ), "%s_stageveh",
+                          info.charName );
+                currMission->RegisterStageVehicleCharacter( splitName );
+                if ( GetCharacterManager()->GetCharacterByName( info.charName ) == ch )
                 {
                     currMission->RegisterStageVehicleCharacter( info.charName );
                 }
+                currMission->RegisterActiveStageVehicleCharacter(
+                    info.vehicleName, info.charName, info.joint,
+                    info.rotation, stageIndex );
             }
+        }
+    }
+
+    // Passengers persist across stages until the script removes them:
+    // follow/dialogue/goto stages do not repeat the Add command, and
+    // objective Finalize marks the NPC garbage at the stage change.
+    // Re-assert every active passenger this stage did not mention, so
+    // they ride through the whole mission instead of vanishing and
+    // leaving only the driver.  An entry added by a later stage than
+    // the current one (jump back / restart to an earlier stage) is
+    // dropped and its NPC removed, so a split Homer from the return
+    // stage cannot ride along from the mission start.
+    if ( currMission != NULL )
+    {
+        // Copy first: seating/removal mutates the registry.
+        Mission::ActiveStageVehicleChar active[ 16 ];
+        int numActive = currMission->GetNumActiveStageVehicleCharacters();
+        if ( numActive > 16 ) { numActive = 16; }
+        for ( int i = 0; i < numActive; ++i )
+        {
+            active[ i ] = currMission->GetActiveStageVehicleCharacter( i );
+        }
+        for ( int i = 0; i < numActive; ++i )
+        {
+            bool mentioned = false;
+            for ( int j = 0; j < mNumStageVehicleChars; ++j )
+            {
+                if ( strcmp( mStageVehicleChars[j].charName,
+                             active[i].charName ) == 0 )
+                {
+                    mentioned = true;
+                    break;
+                }
+            }
+            if ( mentioned )
+            {
+                continue;
+            }
+            if ( stageIndex >= 0 && active[i].addedStage > stageIndex )
+            {
+                Character* ch = ResolveStageVehicleCharacter(
+                    active[i].charName, false, mStageCharacterModel );
+                GameLog_Recordf( "MissionStage",
+                    "Stage vehicle character '%s' dropped on jump back "
+                    "(added stage %d, current %d) found=%d",
+                    active[i].charName, active[i].addedStage, stageIndex,
+                    ch != NULL ? 1 : 0 );
+                if ( ch != NULL &&
+                     ch != GetCharacterManager()->GetCharacter( 0 ) )
+                {
+                    Vehicle* vehicle = ch->GetTargetVehicle();
+                    if ( vehicle != NULL && vehicle->GetDriver() == ch )
+                    {
+                        vehicle->SetDriver( NULL );
+                    }
+                    ch->ClearVehicleSeat();
+                    ch->SetTargetVehicle( NULL );
+                    ch->mbAllowUnload = true;
+                    if ( !ch->IsAmbient() )
+                    {
+                        GetCharacterManager()->RemoveCharacter( ch );
+                    }
+                }
+                char splitName[ 64 ];
+                snprintf( splitName, sizeof( splitName ), "%s_stageveh",
+                          active[i].charName );
+                currMission->UnregisterStageVehicleCharacter( active[i].charName );
+                currMission->UnregisterStageVehicleCharacter( splitName );
+                currMission->UnregisterActiveStageVehicleCharacter( active[i].charName );
+                continue;
+            }
+            SeatStageVehicleCharacter(
+                active[i].vehicleName, active[i].charName, active[i].joint,
+                active[i].rotation, mStageCharacterModel, false );
+        }
+    }
+
+    // A stage that swapped the player model (Wallace taking the
+    // wheel) makes the player the driver of the current vehicle:
+    // clear any passenger-seat override that a previous attempt or
+    // an earlier seating pass left on the player entity and re-enter
+    // InCar so the seat is the driver location, never a scripted
+    // passenger joint.  Without this the swapped driver stayed in
+    // the rear seat with an empty wheel in front of Hank.
+    if ( mStageCharacterModel[0] != '\0' &&
+         ( mNumStageVehicleChars > 0 ||
+           ( currMission != NULL &&
+             currMission->GetNumActiveStageVehicleCharacters() > 0 &&
+             GetCharacterManager()->GetCharacter( 0 ) != NULL &&
+             GetCharacterManager()->GetCharacter( 0 )->IsInCar() ) ) )
+    {
+        Character* player = GetCharacterManager()->GetCharacter( 0 );
+        // The driver belongs in the vehicle the script seated the
+        // passengers in.  When that is a named stage vehicle (the
+        // final-stage motorbike "motor_v" with sidecars), it is NOT
+        // GetCurrentVehicle() yet -- that still points at the car
+        // from the previous stage, and reseating there pulled the
+        // Wallace player back into the green car while Homer/Hank
+        // sat in the unseen motorbike.  Resolve the named vehicle
+        // from this stage's (or the still-active) passenger entries
+        // and make it the current vehicle; "current" entries keep
+        // the previous behaviour (return-to-Wallace stage).
+        Vehicle* vehicle = NULL;
+        const char* driverVehicleName = "current";
+        for ( int i = 0; i < mNumStageVehicleChars && vehicle == NULL; ++i )
+        {
+            if ( !mStageVehicleChars[i].remove &&
+                 strcmp( mStageVehicleChars[i].vehicleName, "current" ) != 0 )
+            {
+                driverVehicleName = mStageVehicleChars[i].vehicleName;
+                vehicle = GetGameplayManager()->GetMissionVehicleByName(
+                    driverVehicleName );
+                if ( vehicle == NULL )
+                {
+                    vehicle = GetVehicleCentral()->GetVehicleByName(
+                        driverVehicleName );
+                }
+            }
+        }
+        if ( vehicle == NULL && currMission != NULL )
+        {
+            int numActive = currMission->GetNumActiveStageVehicleCharacters();
+            for ( int i = 0; i < numActive && vehicle == NULL; ++i )
+            {
+                const Mission::ActiveStageVehicleChar& active =
+                    currMission->GetActiveStageVehicleCharacter( i );
+                if ( strcmp( active.vehicleName, "current" ) != 0 )
+                {
+                    driverVehicleName = active.vehicleName;
+                    vehicle = GetGameplayManager()->GetMissionVehicleByName(
+                        driverVehicleName );
+                    if ( vehicle == NULL )
+                    {
+                        vehicle = GetVehicleCentral()->GetVehicleByName(
+                            driverVehicleName );
+                    }
+                }
+            }
+        }
+        if ( vehicle == NULL )
+        {
+            vehicle = GetGameplayManager()->GetCurrentVehicle();
+        }
+        else if ( vehicle != GetGameplayManager()->GetCurrentVehicle() )
+        {
+            GameLog_Recordf( "MissionStage",
+                "Stage model '%s' driver vehicle '%s' replaces current '%s'",
+                mStageCharacterModel, driverVehicleName,
+                GetGameplayManager()->GetCurrentVehicle() != NULL ?
+                    GetGameplayManager()->GetCurrentVehicle()->mName : "(null)" );
+            GetVehicleCentral()->AddVehicleToActiveList( vehicle );
+            GetGameplayManager()->ReleaseFromVDU( vehicle->mName, NULL );
+            vehicle->SetVehicleCanSustainDamage( true );
+            GetGameplayManager()->SetCurrentVehicle( vehicle );
+        }
+        // Build 186 gamelog: split fired, Homer rear and Hank front
+        // seated, but NO reseat line and no Wallace at the wheel --
+        // the old gate (IsInCar && target==vehicle) failed silently,
+        // leaving the swapped player on the rear passenger joint
+        // overlapping Homer.  A model-swap stage with scripted
+        // passengers means the player IS the driver: force it
+        // unconditionally and log the state that used to gate it.
+        GameLog_Recordf( "MissionStage",
+            "Stage model '%s' driver reseat check player=%d vehicle=%d inCar=%d targetMatch=%d state=%d",
+            mStageCharacterModel, player != NULL ? 1 : 0,
+            vehicle != NULL ? 1 : 0,
+            ( player != NULL && player->IsInCar() ) ? 1 : 0,
+            ( player != NULL && player->GetTargetVehicle() == vehicle ) ? 1 : 0,
+            player != NULL ? (int)player->GetStateManager()->GetState() : -1 );
+        if ( player != NULL && vehicle != NULL )
+        {
+            player->ClearVehicleSeat();
+            bool wasInCar = player->IsInCar() &&
+                            player->GetTargetVehicle() == vehicle;
+            if ( !wasInCar )
+            {
+                // PutCharacterInCar early-outs only when already in
+                // this vehicle; here it repairs target/avatar/state.
+                GetAvatarManager()->PutCharacterInCar( player, vehicle );
+            }
+            player->SetTargetVehicle( vehicle );
+            player->SetInCar( true );
+            player->AddToWorldScene();
+            // Clear stale driver pointers to the player on every
+            // other active vehicle: each scripted reseat used to
+            // leave the previous stage vehicle still naming the
+            // player as its driver, and deleting that vehicle on
+            // mission finalize/retry removed the player entity.
+            {
+                Vehicle** vList = NULL;
+                int nVehicles = 0;
+                GetVehicleCentral()->GetActiveVehicleList( vList, nVehicles );
+                for ( int vi = 0; vi < nVehicles; ++vi )
+                {
+                    if ( vList[ vi ] != NULL && vList[ vi ] != vehicle &&
+                         vList[ vi ]->GetDriver() == player )
+                    {
+                        GameLog_Recordf( "MissionStage",
+                            "Cleared stale player driver pointer on vehicle '%s'",
+                            vList[ vi ]->mName );
+                        vList[ vi ]->SetDriver( NULL );
+                    }
+                }
+            }
+            vehicle->SetDriver( player );
+            if ( player->GetStateManager()->GetState() == CharacterAi::INCAR )
+            {
+                player->GetStateManager()->ResetState();
+            }
+            else
+            {
+                player->GetStateManager()->SetState<CharacterAi::InCar>();
+            }
+            rmt::Vector vehPos;
+            vehicle->GetPosition( &vehPos );
+            GameLog_Recordf( "MissionStage",
+                "Stage model '%s' player reseated as driver entity='%s' vehicle='%s' pos=(%.1f,%.1f,%.1f) wasInCar=%d",
+                mStageCharacterModel,
+                player->GetName() != NULL ? player->GetName() : "(null)",
+                vehicle->mName, vehPos.x, vehPos.y, vehPos.z,
+                wasInCar ? 1 : 0 );
         }
     }
 }

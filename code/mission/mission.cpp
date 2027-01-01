@@ -145,7 +145,8 @@ Mission::Mission() :
     mInitPedGroupId( 0 ),
     mShowHUD( true ),
     mNumValidFailureHints( -1 ),
-    mNumStageVehicleCharNames( 0 )
+    mNumStageVehicleCharNames( 0 ),
+    mNumActiveStageVehicleChars( 0 )
 {
     strcpy( mcName, "" );
     mbCarryOverOutOfCarCondition = false;
@@ -418,6 +419,7 @@ void Mission::Finalize()
     // interior state set, so round-63 exterior-volume suppression
     // never lifted and the player stayed trapped in the limbo.
     GetInteriorManager()->ForceExteriorReset();
+    if( GetGameplayManager() ) GetGameplayManager()->ExitCustomAreaIfNeeded();
     GameLog::LogDiagnosticSummary( "mission finalize" );
     SetToStage( -1 );
 
@@ -454,6 +456,10 @@ void Mission::Finalize()
             chaseManager->ClearAllObjects();
             chaseManager->SetMaxObjects(0);
         }
+        // Before the mission vehicle slots are emptied (they are
+        // how a scripted stage vehicle promoted to current is
+        // recognised), hand "current" back to the player's car.
+        gameplayManager->RestorePlayerCarAsCurrent( "mission finalize" );
         gameplayManager->EmptyMissionVehicleSlots();
     }    
 
@@ -525,14 +531,27 @@ void Mission::Finalize()
     {
         if ( mStageVehicleCharNames[ sc ][ 0 ] != '\0' )
         {
+            // Names here are logical script names (and "<name>_stageveh"
+            // for a split passenger), never Character::GetName(): in
+            // release builds that is "NO_NAME_TEXT" for every entity,
+            // so cleanup used to find nothing and the split Homer NPC
+            // survived into the next attempt as a second Homer.
             Character* ch = GetCharacterManager()->GetCharacterByName( mStageVehicleCharNames[ sc ] );
-            if ( ch != NULL )
+            bool isPlayer = ( ch != NULL &&
+                              ch == GetCharacterManager()->GetCharacter( 0 ) );
+            GameLog_Recordf( "Mission",
+                "[Mission] finalize stage vehicle character '%s' found=%d isPlayer=%d",
+                mStageVehicleCharNames[ sc ], ch != NULL ? 1 : 0,
+                isPlayer ? 1 : 0 );
+            if ( ch != NULL && !isPlayer )
             {
                 if ( ch->GetTargetVehicle() != NULL && ch->GetTargetVehicle()->GetDriver() == ch )
                 {
                     ch->GetTargetVehicle()->SetDriver( NULL );
                 }
+                ch->ClearVehicleSeat();
                 ch->SetTargetVehicle( NULL );
+                ch->mbAllowUnload = true;
                 if ( !ch->IsAmbient() )
                 {
                     GetCharacterManager()->RemoveCharacter( ch );
@@ -541,6 +560,7 @@ void Mission::Finalize()
         }
     }
     mNumStageVehicleCharNames = 0;
+    mNumActiveStageVehicleChars = 0;
 
     //
     // TODO: Dump all the mission vehicles (player & AI)
@@ -2111,6 +2131,20 @@ void Mission::RegisterStageVehicleCharacter( const char* charName )
             return;
         }
     }
+    // Reuse slots blanked by Unregister: a long mission removes and
+    // re-adds the same passengers many times, and appending only
+    // filled all 16 slots with blanks, so finalize cleanup found
+    // no names at all (no finalize lines in the build 193 gamelog)
+    // and seated NPCs survived into the retry.
+    for ( int i = 0; i < mNumStageVehicleCharNames; ++i )
+    {
+        if ( mStageVehicleCharNames[ i ][ 0 ] == '\0' )
+        {
+            strncpy( mStageVehicleCharNames[ i ], charName, 31 );
+            mStageVehicleCharNames[ i ][ 31 ] = '\0';
+            return;
+        }
+    }
     if ( mNumStageVehicleCharNames < MAX_MISSION_STAGE_VEHICLE_CHARS )
     {
         strncpy( mStageVehicleCharNames[ mNumStageVehicleCharNames ], charName, 31 );
@@ -2130,6 +2164,62 @@ void Mission::UnregisterStageVehicleCharacter( const char* charName )
         if ( strcmp( mStageVehicleCharNames[ i ], charName ) == 0 )
         {
             mStageVehicleCharNames[ i ][ 0 ] = '\0';
+        }
+    }
+}
+
+
+void Mission::RegisterActiveStageVehicleCharacter( const char* vehicleName,
+                                                   const char* charName,
+                                                   const char* joint,
+                                                   float rotation,
+                                                   int addedStage )
+{
+    if ( vehicleName == NULL || charName == NULL || joint == NULL )
+    {
+        return;
+    }
+    for ( int i = 0; i < mNumActiveStageVehicleChars; ++i )
+    {
+        if ( strcmp( mActiveStageVehicleChars[ i ].charName, charName ) == 0 )
+        {
+            strncpy( mActiveStageVehicleChars[ i ].vehicleName, vehicleName, 31 );
+            mActiveStageVehicleChars[ i ].vehicleName[ 31 ] = '\0';
+            strncpy( mActiveStageVehicleChars[ i ].joint, joint, 31 );
+            mActiveStageVehicleChars[ i ].joint[ 31 ] = '\0';
+            mActiveStageVehicleChars[ i ].rotation = rotation;
+            mActiveStageVehicleChars[ i ].addedStage = addedStage;
+            return;
+        }
+    }
+    if ( mNumActiveStageVehicleChars < MAX_MISSION_STAGE_VEHICLE_CHARS )
+    {
+        ActiveStageVehicleChar& e =
+            mActiveStageVehicleChars[ mNumActiveStageVehicleChars++ ];
+        strncpy( e.vehicleName, vehicleName, 31 ); e.vehicleName[ 31 ] = '\0';
+        strncpy( e.charName, charName, 31 );       e.charName[ 31 ] = '\0';
+        strncpy( e.joint, joint, 31 );             e.joint[ 31 ] = '\0';
+        e.rotation = rotation;
+        e.addedStage = addedStage;
+    }
+}
+
+void Mission::UnregisterActiveStageVehicleCharacter( const char* charName )
+{
+    if ( charName == NULL )
+    {
+        return;
+    }
+    for ( int i = 0; i < mNumActiveStageVehicleChars; ++i )
+    {
+        if ( strcmp( mActiveStageVehicleChars[ i ].charName, charName ) == 0 )
+        {
+            for ( int j = i + 1; j < mNumActiveStageVehicleChars; ++j )
+            {
+                mActiveStageVehicleChars[ j - 1 ] = mActiveStageVehicleChars[ j ];
+            }
+            mNumActiveStageVehicleChars--;
+            i--;
         }
     }
 }
