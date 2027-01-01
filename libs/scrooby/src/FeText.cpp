@@ -523,6 +523,7 @@ void FeText::ResetText()
     P3D_UNICODE* buffer = FeApp::GetInstance()->GetTextBuffer();
     int i = 0;
     int lastSpace = 0;
+    int lineStart = 0;
 
     if( !buffer )
     {
@@ -559,9 +560,17 @@ void FeText::ResetText()
         {
             lastSpace = i;
         }
+        if( string[i] == '\n' )
+        {
+            lineStart = i + 1;
+            lastSpace = 0;
+        }
         if( mTextMode != Scrooby::TEXT_OVERLAP )
         {
-            if( scale * mFont->GetTextWidth( buffer ) > boxWidth )
+            // Measure only the current line. GetTextWidth returns the
+            // widest line in the whole buffer, so once one line wrapped
+            // every later space would wrap too.
+            if( scale * mFont->GetTextWidth( buffer + lineStart ) > boxWidth )
             {
                 if( mTextMode == Scrooby::TEXT_CLIP )
                 {
@@ -574,9 +583,10 @@ void FeText::ResetText()
                 }
                 else if( mTextMode == Scrooby::TEXT_WRAP )
                 {
-                    if( lastSpace > 0 )
+                    if( lastSpace > lineStart )
                     {
                         buffer[lastSpace] = (P3D_UNICODE)'\n';
+                        lineStart = lastSpace + 1;
                         lastSpace = 0;
                     }
                 }
