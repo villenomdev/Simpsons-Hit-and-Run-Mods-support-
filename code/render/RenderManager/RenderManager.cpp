@@ -1706,6 +1706,12 @@ BEGIN_PROFILE( "RenderManager HandleEvent" );
    case EVENT_LOCATOR+LocatorEvent::OCCLUSION_ZONE:
    {
        OcclusionLocator* pOccLocator = ((OcclusionLocator*)pEventData);
+       GameLog_Recordf( "Interior",
+           "Occlusion zone event entered=%d triggers=%d inVisibility=%d ignoreClear=%d",
+           pOccLocator->GetPlayerEntered() ? 1 : 0,
+           pOccLocator->GetNumTriggers(),
+           mbInVsibilityVolume ? 1 : 0,
+           mbIgnoreVisibilityClear ? 1 : 0 );
        // Mod interior over exterior coordinates (pipe warp to the
        // origin): exterior occlusion volumes authored for Springfield
        // mark the interior course subtrees invisible, leaving only
@@ -1818,6 +1824,14 @@ BEGIN_PROFILE( "RenderManager HandleEvent" );
          // discards the interior under the player.  Exiting relocates
          // the player and re-arms the volumes, so the exterior load
          // still happens then.
+         GameLog_Recordf( "Zone",
+             "Dynamic zone volume entered=%d interiorLoad=%d interiorDump=%d loads=%d dumps=%d load0='%s' dump0='%s'",
+             pZEL->GetPlayerEntered() ? 1 : 0,
+             pZEL->IsInteriorLoad() ? 1 : 0,
+             pZEL->IsInteriorDump() ? 1 : 0,
+             pZEL->GetNumLoadZones(), pZEL->GetNumDumpZones(),
+             pZEL->GetNumLoadZones() > 0 ? pZEL->GetLoadZone(0) : "-",
+             pZEL->GetNumDumpZones() > 0 ? pZEL->GetDumpZone(0) : "-" );
          bool ignoreExteriorZone = !pZEL->IsInteriorLoad()
              && GetInteriorManager()->IsInsideLoadedInterior();
          if(ignoreExteriorZone && (pZEL->GetPlayerEntered()||mbDrivingTooFastLoad))
