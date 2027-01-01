@@ -289,7 +289,6 @@ enable_gamelog=true
 
 - النسختان الأصليتان لأجهزة الألعاب Nintendo Switch وPS Vita: [ZenoArrows/The-Simpsons-Hit-and-Run](https://github.com/ZenoArrows/The-Simpsons-Hit-and-Run)
 - أساس نسخة Android: [Carlox33/The-Simpsons-Hit-and-Run-Android](https://github.com/Carlox33/The-Simpsons-Hit-and-Run-Android)
-- دعم المودات الأصلي على Android، وإصلاحات المحرّك، ومعالجة التخزين، والتطوير المستمر: هذا المستودع.
 
 الشكر أيضًا لمؤلفي المودات الذين يكشف عملهم عن القطع المفقودة. فكل مهمة معطوبة في Springfield تعلّم المحرّك شيئًا جديدًا.
 

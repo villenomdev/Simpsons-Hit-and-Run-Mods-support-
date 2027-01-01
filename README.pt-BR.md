@@ -239,7 +239,6 @@ O que você pode fazer?
 
 - Ports originais para consoles Nintendo Switch e PS Vita: [ZenoArrows/The-Simpsons-Hit-and-Run](https://github.com/ZenoArrows/The-Simpsons-Hit-and-Run)
 - Base do port para Android: [Carlox33/The-Simpsons-Hit-and-Run-Android](https://github.com/Carlox33/The-Simpsons-Hit-and-Run-Android)
-- Suporte nativo a mods no Android, correções do motor, tratamento de armazenamento e desenvolvimento contínuo: este repositório.
 
 Obrigado também aos autores de mods cujo trabalho expõe as peças que faltam. Cada missão quebrada em Springfield ensina algo novo ao motor.
 

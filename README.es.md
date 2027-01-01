@@ -239,7 +239,6 @@ Un ejemplo real: **Operation Think of the Children** es un mod cifrado y se rech
 
 - Ports originales para consolas Nintendo Switch y PS Vita: [ZenoArrows/The-Simpsons-Hit-and-Run](https://github.com/ZenoArrows/The-Simpsons-Hit-and-Run)
 - Base del port para Android: [Carlox33/The-Simpsons-Hit-and-Run-Android](https://github.com/Carlox33/The-Simpsons-Hit-and-Run-Android)
-- Soporte nativo de mods en Android, correcciones del motor, gestión del almacenamiento y desarrollo continuo: este repositorio.
 
 Gracias también a los autores de mods cuyo trabajo expone las piezas que faltan. Cada misión rota en Springfield enseña algo nuevo al motor.
 

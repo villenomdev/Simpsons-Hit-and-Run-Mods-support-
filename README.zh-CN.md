@@ -239,7 +239,6 @@ enable_gamelog=true
 
 - Nintendo Switch 和 PS Vita 的原始主机移植版：[ZenoArrows/The-Simpsons-Hit-and-Run](https://github.com/ZenoArrows/The-Simpsons-Hit-and-Run)
 - Android 移植基础：[Carlox33/The-Simpsons-Hit-and-Run-Android](https://github.com/Carlox33/The-Simpsons-Hit-and-Run-Android)
-- Android 原生模组支持、引擎修复、存储处理和持续开发：本仓库。
 
 也感谢那些模组作者，他们的作品暴露了缺失的部分。Springfield 中每一个损坏的任务都会教会引擎一些新东西。
 
