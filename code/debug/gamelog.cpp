@@ -176,18 +176,13 @@ namespace
         std::vector<std::string> targetDirs;
 
 #if defined(RAD_ANDROID)
-        // STRICT USER REQUIREMENT: Only "Simpsons Hit and Run" on shared internal storage
+        // Only one gamelog: the root of "Simpsons Hit and Run" on
+        // shared internal storage. Do not also create one under
+        // files/ (or via the /sdcard alias of the same folder).
         targetDirs.push_back( "/storage/emulated/0/Simpsons Hit and Run" );
-        targetDirs.push_back( "/storage/emulated/0/Simpsons Hit and Run/files" );
-        targetDirs.push_back( "/sdcard/Simpsons Hit and Run" );
-
-        const char* extBase = SDL_AndroidGetExternalStoragePath();
-        if( extBase != NULL && extBase[ 0 ] != '\0' )
-        {
-            targetDirs.push_back( extBase );
-        }
-#endif
+#else
         targetDirs.push_back( "." );
+#endif
 
         char startStr[ 64 ] = "N/A";
         struct tm* startInfo = localtime( &s_startTime );
