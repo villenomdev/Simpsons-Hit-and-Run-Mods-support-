@@ -209,14 +209,31 @@ Em particular:
 
 Se um mod falhar, o gamelog é o melhor lugar para começar. Em geral, ele mostra se o problema é um arquivo ausente, um comando desconhecido, um objetivo ou condição não suportado, ou um travamento no motor.
 
-## Mods testados
+## Mods testados com sucesso
 
 A release atual foi testada no aparelho com:
 
 - **Cops in Springfield** — missões, texto e vozes personalizados, lojas, prévias nas cabines telefônicas, interiores, caminhos de retry e gameplay.
 - **Some Law Enforcement** — menu personalizado, carregamento de New Game, missões, diálogos e gameplay.
+- **Hell Inspector's Mod of Stupidity** — um mod de missões completo, jogado no aparelho até a missão final, com passageiros, áreas customizadas e caminhos de retry. Também roda junto com o mod de trilha sonora dele como segundo mod ativo.
+- **Mods de skin em geral** — mods de skin de personagem carregam e aparecem no jogo como esperado.
 
 Outros mods podem funcionar, especialmente se usarem os mesmos recursos padrão, mas nem todos foram testados.
+
+## Mods cifrados: por que este port não consegue rodá-los
+
+Alguns mods de PC são distribuídos **cifrados**. Os autores usam a proteção oferecida pelo Lucas' Mod Launcher, do Donut Team (chamada `EncryptionSupport`): os arquivos do mod vêm embaralhados, como uma caixa trancada, e só o launcher oficial no PC tem a chave e o mecanismo para abrir essa caixa enquanto o jogo roda.
+
+Este port Android não tem essa chave e não vai tentar quebrar nem contornar a cifra. Essa proteção existe porque o autor a escolheu, e respeitá-la faz parte de respeitar o trabalho do autor. Sem a chave, o port simplesmente não consegue ler as missões, os scripts nem os arquivos do mod — não há nada dentro da caixa que ele possa abrir.
+
+Então, quando você seleciona um mod cifrado, o port detecta a cifra, mostra um aviso curto e devolve aquele slot de mod ao Vanilla, em vez de fechar ou ficar repetindo o aviso a cada abertura. O outro slot de mod, se você usar um, continua funcionando.
+
+Um exemplo real: **Operation Think of the Children** é um mod cifrado e é recusado exatamente assim.
+
+O que você pode fazer?
+
+- Usar mods distribuídos sem cifra — a maioria dos mods é assim.
+- Se um mod que você adora é cifrado, pedir ao autor uma versão sem cifra para outras plataformas. Só o autor pode decidir isso.
 
 ## Créditos
 

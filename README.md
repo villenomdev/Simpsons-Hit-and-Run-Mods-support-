@@ -210,14 +210,31 @@ In particular:
 
 If a mod fails, the gamelog is the best place to start. It usually shows whether the problem is a missing file, an unknown command, an unsupported objective or condition, or a crash in the engine.
 
-## Tested mods
+## Mods tested successfully
 
 The current release was tested on device with:
 
 - **Cops in Springfield** — missions, custom text and voices, shops, phone-booth previews, interiors, retry paths, and gameplay.
 - **Some Law Enforcement** — custom menu, New Game loading, missions, dialogue, and gameplay.
+- **Hell Inspector's Mod of Stupidity** — a full mission mod, played through on device, including its final mission, passengers, custom areas and retry paths. It can also run together with its soundtrack mod as a second active mod.
+- **Skin mods in general** — character skin mods load and appear in-game as expected.
 
 Other mods may work, especially if they use the same standard features, but they have not all been tested.
+
+## Encrypted mods: why this port cannot run them
+
+Some PC mods are distributed **encrypted**. Their authors use the protection offered by Donut Team's Lucas' Mod Launcher (called `EncryptionSupport`): the mod's files are scrambled, like a locked box, and only the official launcher on PC holds the key and the mechanism to open that box while the game runs.
+
+This Android port does not have that key, and it will not try to break or bypass the encryption. That protection exists because the author chose it, and respecting it is part of respecting the author's work. Without the key, the port simply cannot read the mod's missions, scripts or assets — there is nothing inside the box it is allowed to open.
+
+So when you select an encrypted mod, the port detects the encryption, shows a short warning, and returns that mod slot to Vanilla instead of crashing or looping on every launch. The other mod slot, if you use one, keeps working.
+
+A real example: **Operation Think of the Children** is an encrypted mod, and it is refused in exactly this way.
+
+What can you do?
+
+- Use mods that are distributed without encryption — most mods are.
+- If a mod you love is encrypted, ask its author whether they can publish an unencrypted version for other platforms. Only the author can decide that.
 
 ## Credits
 

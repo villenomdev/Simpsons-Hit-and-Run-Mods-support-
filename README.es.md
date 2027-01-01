@@ -209,14 +209,31 @@ En particular:
 
 Si un mod falla, el gamelog es el mejor lugar para empezar. Normalmente muestra si el problema es un archivo ausente, un comando desconocido, un objetivo o una condición no admitidos, o un cierre inesperado en el motor.
 
-## Mods probados
+## Mods probados con éxito
 
 La versión actual se probó en un dispositivo con:
 
 - **Cops in Springfield** — misiones, texto y voces personalizados, tiendas, vistas previas en cabinas telefónicas, interiores, rutas de reintento y jugabilidad.
 - **Some Law Enforcement** — menú personalizado, carga de Nueva partida, misiones, diálogos y jugabilidad.
+- **Hell Inspector's Mod of Stupidity** — un mod de misiones completo, jugado en el dispositivo hasta su misión final, con pasajeros, zonas personalizadas y rutas de reintento. También puede funcionar junto con su mod de banda sonora como segundo mod activo.
+- **Mods de skins en general** — los mods de skins de personajes cargan y aparecen en el juego como se espera.
 
 Otros mods pueden funcionar, especialmente si utilizan las mismas funciones estándar, pero no todos se han probado.
+
+## Mods cifrados: por qué este port no puede ejecutarlos
+
+Algunos mods de PC se distribuyen **cifrados**. Sus autores usan la protección que ofrece Lucas' Mod Launcher, de Donut Team (llamada `EncryptionSupport`): los archivos del mod vienen revueltos, como una caja cerrada con llave, y solo el launcher oficial en PC tiene la llave y el mecanismo para abrir esa caja mientras el juego se ejecuta.
+
+Este port para Android no tiene esa llave y no intentará romper ni saltarse el cifrado. Esa protección existe porque el autor la eligió, y respetarla es parte de respetar su trabajo. Sin la llave, el port simplemente no puede leer las misiones, los scripts ni los archivos del mod: no hay nada dentro de la caja que pueda abrir.
+
+Así, cuando seleccionas un mod cifrado, el port detecta el cifrado, muestra un aviso breve y devuelve ese espacio de mod a Vanilla, en lugar de cerrarse o repetir el aviso en cada inicio. El otro espacio de mod, si usas uno, sigue funcionando.
+
+Un ejemplo real: **Operation Think of the Children** es un mod cifrado y se rechaza exactamente así.
+
+¿Qué puedes hacer?
+
+- Usar mods distribuidos sin cifrado: la mayoría de los mods son así.
+- Si un mod que te encanta está cifrado, pedir a su autor una versión sin cifrado para otras plataformas. Solo el autor puede decidirlo.
 
 ## Créditos
 

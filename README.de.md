@@ -210,14 +210,31 @@ Insbesondere:
 
 Wenn ein Mod scheitert, ist das gamelog der beste Ausgangspunkt. Es zeigt normalerweise, ob das Problem eine fehlende Datei, ein unbekannter Befehl, ein nicht unterstütztes Ziel oder eine nicht unterstützte Bedingung oder ein Absturz in der Engine ist.
 
-## Getestete Mods
+## Erfolgreich getestete Mods
 
 Das aktuelle Release wurde auf einem Gerät getestet mit:
 
 - **Cops in Springfield** — Missionen, benutzerdefinierter Text und Stimmen, Geschäfte, Vorschauen in der Telefonzelle, Innenräume, Wiederholungswege und Gameplay.
 - **Some Law Enforcement** — benutzerdefiniertes Menü, Laden eines neuen Spiels, Missionen, Dialoge und Gameplay.
+- **Hell Inspector's Mod of Stupidity** — ein vollständiger Missions-Mod, auf dem Gerät bis zur finalen Mission gespielt, mit Passagieren, eigenen Bereichen und Wiederholungswegen. Er kann auch zusammen mit seinem Soundtrack-Mod als zweiter aktiver Mod laufen.
+- **Skin-Mods im Allgemeinen** — Charakter-Skin-Mods laden und erscheinen wie erwartet im Spiel.
 
 Andere Mods können funktionieren, besonders wenn sie dieselben Standardfunktionen verwenden, aber sie wurden nicht alle getestet.
+
+## Verschlüsselte Mods: Warum diese Portierung sie nicht ausführen kann
+
+Manche PC-Mods werden **verschlüsselt** verteilt. Ihre Autoren nutzen den Schutz, den Lucas' Mod Launcher vom Donut Team anbietet (genannt `EncryptionSupport`): Die Dateien des Mods sind durcheinandergewürfelt, wie eine abgeschlossene Kiste, und nur der offizielle Launcher auf dem PC besitzt den Schlüssel und den Mechanismus, um diese Kiste zu öffnen, während das Spiel läuft.
+
+Diese Android-Portierung hat diesen Schlüssel nicht und wird nicht versuchen, die Verschlüsselung zu brechen oder zu umgehen. Dieser Schutz existiert, weil der Autor ihn gewählt hat, und ihn zu respektieren ist Teil des Respekts vor seiner Arbeit. Ohne den Schlüssel kann die Portierung die Missionen, Skripte oder Dateien des Mods schlicht nicht lesen — in der Kiste gibt es nichts, das sie öffnen darf.
+
+Wenn du also einen verschlüsselten Mod auswählst, erkennt die Portierung die Verschlüsselung, zeigt eine kurze Warnung und setzt diesen Mod-Slot auf Vanilla zurück, statt abzustürzen oder die Warnung bei jedem Start zu wiederholen. Der andere Mod-Slot, falls du einen nutzt, funktioniert weiter.
+
+Ein echtes Beispiel: **Operation Think of the Children** ist ein verschlüsselter Mod und wird genau so abgelehnt.
+
+Was kannst du tun?
+
+- Mods verwenden, die ohne Verschlüsselung verteilt werden — die meisten Mods sind so.
+- Wenn ein Mod, den du liebst, verschlüsselt ist, den Autor um eine unverschlüsselte Version für andere Plattformen bitten. Nur der Autor kann das entscheiden.
 
 ## Credits
 
