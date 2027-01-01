@@ -459,6 +459,9 @@ public:
 
     const rmt::Vector& GetPassengerLocation( void ) const;
     const rmt::Vector& GetDriverLocation( void ) const;
+    // ASF: local-space location of a named pose joint (seat), false
+    // when the vehicle model has no such joint.
+    bool GetJointLocation( const char* jointName, rmt::Vector& out ) const;
 
     //--------------
     // sfx interface

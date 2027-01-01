@@ -1447,9 +1447,15 @@ Vehicle::~Vehicle()
 
     if(mpDriver)
     {
-        // DO NOT remove a pedestrian manually! 
-        // We need them for recycling within the level. 
-        if( mpDriver->GetRole() != Character::ROLE_PEDESTRIAN )
+        // DO NOT remove a pedestrian manually!
+        // We need them for recycling within the level.
+        // Never remove the player either: mpDriver can be a stale
+        // pointer to the player from an earlier scripted stage
+        // vehicle, and deleting that vehicle on mission
+        // finalize/retry removed the player entity, crashing the
+        // restarted stage on its "homer" lookup.
+        if( mpDriver->GetRole() != Character::ROLE_PEDESTRIAN &&
+            mpDriver != GetCharacterManager()->GetCharacter( 0 ) )
         {
            GetCharacterManager()->RemoveCharacter(mpDriver);
         }

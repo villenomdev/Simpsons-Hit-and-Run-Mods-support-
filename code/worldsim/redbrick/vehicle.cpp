@@ -72,6 +72,7 @@
 #include <meta/carstartlocator.h>
 
 #include <debug/debuginfo.h>
+#include <debug/gamelog.h>
 
 
 #include <ai/actionbuttonhandler.h>
@@ -176,13 +177,33 @@ void Vehicle::ActivateTriggers( bool activate )
     }
 }
 
-void Vehicle::SetUserDrivingCar( bool b ) 
+void Vehicle::SetUserDrivingCar( bool b )
 {
     // chooka set's this when a character get's in or out.
-    mUserDrivingCar = b;  
-    if( mVehicleType != VT_AI && mUserDrivingCar ) 
+    mUserDrivingCar = b;
+    if( mUserDrivingCar && mVehicleType != VT_USER )
     {
+        // A script can put the player in a stage vehicle created as
+        // VT_AI (AddStageVehicle/AddMissionVehicle, e.g. the final
+        // mission motorbike with sidecar passengers).  Leaving it
+        // VT_AI made ActivateTriggers() refuse its door trigger
+        // forever -- AI doors stay off so the player cannot enter
+        // AI cars -- so after getting out there was no way back in.
+        // Once the user is actually driving it, it is a user
+        // vehicle: stop tracking it as AI and let the normal
+        // get-in trigger come back when the player is on foot
+        // (Loco::Enter reactivates vehicle triggers; while in the
+        // car they are globally off and ActivateTriggers no-ops).
+        bool wasAI = ( mVehicleType == VT_AI );
         mVehicleType = VT_USER;
+        if( wasAI )
+        {
+            GetTriggerVolumeTracker()->UnregisterAI( this );
+            ActivateTriggers( true );
+            GameLog_Recordf( "Vehicle",
+                "Stage AI vehicle '%s' became user vehicle, door trigger re-enabled",
+                mName );
+        }
     }
 }   
 
@@ -4156,6 +4177,32 @@ bool Vehicle::IsMovingBackward()
 const char* const Vehicle::GetName()
 {
     return (const char*)mName;
+}
+
+bool Vehicle::GetJointLocation( const char* jointName, rmt::Vector& out ) const
+{
+    if( jointName == NULL || jointName[0] == '\0' ||
+        mGeometryVehicle == NULL )
+    {
+        return false;
+    }
+    tPose* pose = mGeometryVehicle->GetP3DPose();
+    if( pose == NULL )
+    {
+        return false;
+    }
+    int index = pose->FindJointIndex( jointName );
+    if( index == -1 )
+    {
+        return false;
+    }
+    tPose::Joint* joint = pose->GetJoint( index );
+    if( joint == NULL )
+    {
+        return false;
+    }
+    out = joint->objectMatrix.Row(3);
+    return true;
 }
 
 const rmt::Vector& Vehicle::GetPassengerLocation( void ) const
