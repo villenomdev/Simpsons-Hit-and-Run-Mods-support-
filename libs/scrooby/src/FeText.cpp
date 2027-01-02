@@ -709,8 +709,16 @@ void FeText::SetString( int index, UnicodeString& string, const char* textBibleN
 void FeText::SetString( int index, UnicodeString& string, unsigned int textBibleID )
 {
     //IAN IMPROVE: this function is thrashing memory by replacing strings continuously
-    unsigned int childrenCount = GetChildrenCount();
-    if( index < GetChildrenCount() )
+    // Round 105: authored multi-texts may hold fewer strings than a
+    // runtime menu needs (Tutorial_Value has On/Off only, the First
+    // Person Sensitivity row needs 1-10). Grow with empty hardcoded
+    // strings instead of silently dropping SetString/SetIndex past
+    // the authored count, which stuck that row at 1..2.
+    while( index >= 0 && index >= GetChildrenCount() )
+    {
+        AddChild( new FeTextChildHardCodedString( UnicodeString() ) );
+    }
+    if( index >= 0 && index < GetChildrenCount() )
     {
         FeTextChildString* text = dynamic_cast < FeTextChildString* >( GetChildIndex( index ) );
         rAssert( text );
