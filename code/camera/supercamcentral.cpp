@@ -63,6 +63,8 @@
 #include <mission/charactersheet/charactersheetmanager.h>
 
 #include <main/game.h>
+#include <debug/gamelog.h>
+#include <modloader_lua.hpp>
 
 #include <cheats/cheatinputsystem.h>
 
@@ -244,7 +246,9 @@ SuperCamCentral::SuperCamCentral() :
     mIsInvertedCameraEnabled( false ),
     mJumpCamsEnabled( true ),
     mCameraToggling( false ),
-    mNastyHypeCamHackEnabled( false )
+    mNastyHypeCamHackEnabled( false ),
+    mFirstPersonPreferred( false ),
+    mFirstPersonStartChecked( false )
 {
 MEMTRACK_PUSH_GROUP( "SuperCamCentral" );
     //Each SuperCamCentral is uniquely numbered.
@@ -641,8 +645,30 @@ void SuperCamCentral::UpdateCameraCollisionSphereRadius(float radius)
 // Return:      void 
 //
 //=============================================================================
+bool SuperCamCentral::FirstPersonDeclared()
+{
+    FirstPersonCameraConfig cfg;
+    return ModLoaderLua::GetInstance().GetFirstPersonCameraConfig( cfg );
+}
+
 void SuperCamCentral::Update( unsigned int milliseconds, bool isFirstSubstep )
 {
+    // A mod declaring StartInFirstPerson starts gameplay in first
+    // person once a target exists; the camera button cycles away.
+    if ( !mFirstPersonStartChecked && mTarget != NULL && mActiveSuperCam != NULL )
+    {
+        FirstPersonCameraConfig cfg;
+        if ( ModLoaderLua::GetInstance().GetFirstPersonCameraConfig( cfg ) &&
+             cfg.startInFirstPerson &&
+             AllowCameraToggle() &&
+             mActiveSuperCam->GetType() != SuperCam::FIRST_PERSON_CAM )
+        {
+            mFirstPersonPreferred = true;
+            SelectSuperCam( SuperCam::FIRST_PERSON_CAM, CUT | FORCE, 0 );
+            GameLog_Recordf( "Camera", "StartInFirstPerson declared by active mod" );
+        }
+        mFirstPersonStartChecked = true;
+    }
 
     #if defined(RAD_XBOX) || defined(RAD_WIN32)
 
@@ -670,7 +696,7 @@ void SuperCamCentral::Update( unsigned int milliseconds, bool isFirstSubstep )
     #ifdef RAD_PC
             mActiveSuperCam->GetType() != SuperCam::PC_CAM &&
     #endif
-            mActiveSuperCam->GetType() != SuperCam::WALKER_CAM )
+            ( mActiveSuperCam->GetType() != SuperCam::WALKER_CAM || FirstPersonDeclared() ) )
         {
             ToggleSuperCam( true );
             mCameraToggling = true;
@@ -1194,6 +1220,10 @@ SuperCam* SuperCamCentral::GetSuperCam( SuperCam::Type type ) const
 //=============================================================================
 bool SuperCamCentral::ToggleSuperCam( bool forwards, bool quickTransition )
 {
+    // Mod-declared first-person camera joins the toggle cycle on
+    // foot and driving. Without a declaring mod the lists are the
+    // stock ones, unchanged.
+    static SuperCam::Type camerasWithFirstPerson[ 12 ];
     SuperCam::Type* cameras = NULL;
     unsigned int numCameras = 0;
     if ( mTarget->IsCar() )
@@ -1255,7 +1285,39 @@ bool SuperCamCentral::ToggleSuperCam( bool forwards, bool quickTransition )
         current = ((start-1) + numCameras) % numCameras;
     }
 
+    if ( FirstPersonDeclared() && numCameras < 12 )
+    {
+        for ( i = 0; i < numCameras; ++i )
+        {
+            camerasWithFirstPerson[ i ] = cameras[ i ];
+        }
+        camerasWithFirstPerson[ numCameras ] = SuperCam::FIRST_PERSON_CAM;
+        cameras = camerasWithFirstPerson;
+        ++numCameras;
+        // Re-find the current camera in the extended list.
+        start = 0;
+        for ( i = 0; i < numCameras; ++i )
+        {
+            if ( mActiveSuperCam && cameras[ i ] == mActiveSuperCam->GetType() )
+            {
+                start = i;
+                break;
+            }
+        }
+        if ( forwards )
+        {
+            current = (start+1) % numCameras;
+        }
+        else
+        {
+            current = ((start-1) + numCameras) % numCameras;
+        }
+    }
+
+    mFirstPersonPreferred = ( cameras[ current ] == SuperCam::FIRST_PERSON_CAM );
     SelectSuperCam( cameras[ current ], SuperCamCentral::CUT | SuperCamCentral::QUICK, 0 );
+    GameLog_Recordf( "Camera", "Camera toggle -> type %d (firstPersonPreferred=%d)",
+                     (int)cameras[ current ], mFirstPersonPreferred ? 1 : 0 );
 
     return true;
 }
@@ -1377,6 +1439,19 @@ void SuperCamCentral::SelectSuperCam( unsigned int which, int flags, unsigned in
 //=============================================================================
 void SuperCamCentral::SelectSuperCam( SuperCam::Type type, int flags, unsigned int timems )
 {
+    // While first person is preferred (declared by an active mod
+    // and chosen by the player), game requests for the ordinary
+    // follow/walker cameras land back in first person. This covers
+    // entering/leaving a car and returning from conversation,
+    // animated and static cameras, which still take over above.
+    if ( mFirstPersonPreferred && FirstPersonDeclared() &&
+         ( type == SuperCam::FOLLOW_CAM || type == SuperCam::NEAR_FOLLOW_CAM ||
+           type == SuperCam::FAR_FOLLOW_CAM || type == SuperCam::WALKER_CAM ||
+           type == SuperCam::DEFAULT_CAM ) &&
+         mTarget != NULL )
+    {
+        type = SuperCam::FIRST_PERSON_CAM;
+    }
     if ( type == SuperCam::DEFAULT_CAM )
     {
 		if( mTarget == NULL )
@@ -1993,23 +2068,29 @@ void SuperCamCentral::HandleEvent( EventEnum id, void* pEventData )
 //=============================================================================
 void SuperCamCentral::ToggleFirstPerson( int controllerID )
 {
-    /*
+    // Restored (round 99) but gated: only a mod declaring
+    // FirstPersonCameraSupport in Meta.ini enables it, on foot
+    // and driving. No mod name is ever checked.
+    if ( !FirstPersonDeclared() )
+    {
+        return;
+    }
     if ( controllerID == GetInputManager()->GetControllerIDforPlayer( mMyNumber ) )
     {
-        if ( mActiveSuperCam && mActiveSuperCam->GetType() == SuperCam::WALKER_CAM )
+        if ( mActiveSuperCam && mActiveSuperCam->GetType() == SuperCam::FIRST_PERSON_CAM )
         {
-            //Switch to first person cam.
-            SelectSuperCam( SuperCam::FIRST_PERSON_CAM, SuperCamCentral::CUT | SuperCamCentral::FORCE, 0 );
-            GetEventManager()->TriggerEvent(EVENT_TOGGLE_FIRSTPERSON, (void*)true); 
+            mFirstPersonPreferred = false;
+            SelectSuperCam( ( mTarget && mTarget->IsCar() ) ? SuperCam::FOLLOW_CAM : SuperCam::WALKER_CAM,
+                            SuperCamCentral::CUT | SuperCamCentral::FORCE, 0 );
+            GetEventManager()->TriggerEvent(EVENT_TOGGLE_FIRSTPERSON, (void*)false);
         }
-        else if ( mActiveSuperCam && mActiveSuperCam->GetType() == SuperCam::FIRST_PERSON_CAM )
+        else if ( mActiveSuperCam && AllowCameraToggle() )
         {
-            //Switch to walker cam
-            SelectSuperCam( SuperCam::WALKER_CAM, SuperCamCentral::CUT | SuperCamCentral::FORCE, 0 );
-            GetEventManager()->TriggerEvent(EVENT_TOGGLE_FIRSTPERSON, (void*)false); 
+            mFirstPersonPreferred = true;
+            SelectSuperCam( SuperCam::FIRST_PERSON_CAM, SuperCamCentral::CUT | SuperCamCentral::FORCE, 0 );
+            GetEventManager()->TriggerEvent(EVENT_TOGGLE_FIRSTPERSON, (void*)true);
         }
     }
-    */
 }
 
 //=============================================================================
@@ -2264,7 +2345,7 @@ bool SuperCamCentral::IsLegalType( SuperCam::Type type )
     if ( type == SuperCam::STATIC_CAM ||
          type == SuperCam::RAIL_CAM ||
          type == SuperCam::CONVERSATION_CAM ||
-         (mTarget != NULL && !mTarget->IsCar() && type == SuperCam::FIRST_PERSON_CAM ) ||
+         (type == SuperCam::FIRST_PERSON_CAM && (!mTarget->IsCar() || FirstPersonDeclared())) ||
          (mTarget != NULL && mTarget->IsCar() && type == SuperCam::REVERSE_CAM) ||
          type == SuperCam::ANIMATED_CAM ||
          type == SuperCam::RELATIVE_ANIMATED_CAM ||

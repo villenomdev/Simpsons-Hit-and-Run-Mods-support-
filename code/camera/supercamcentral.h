@@ -247,6 +247,17 @@ private:
     bool mJumpCamsEnabled : 1;
     bool mCameraToggling : 1;
     bool mNastyHypeCamHackEnabled : 1;
+    // Mod-declared first-person camera (round 99): preference set by
+    // the camera-toggle cycle / StartInFirstPerson declaration.
+    // While set, game requests for follow/walker cams (entering or
+    // leaving a car, returning from a cutscene) land back in first
+    // person; conversation/animated/static cams still take over.
+    bool mFirstPersonPreferred : 1;
+    bool mFirstPersonStartChecked : 1;
+    bool FirstPersonDeclared();
+public:
+    void SetFirstPersonPreferred( bool preferred ) { mFirstPersonPreferred = preferred; }
+private:
 
     static FollowCamDataChunk mFollowCamDataChunks[ MAX_DATA_CHUNKS ];
     static unsigned int mNumUsedFDC;

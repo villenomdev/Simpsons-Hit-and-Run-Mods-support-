@@ -87,6 +87,14 @@ private:
     const rmt::Vector* mCollisionOffset;
     unsigned int mNumCollisions;
 
+    // Mod-declared first-person support (round 99): look angles are
+    // accumulated from stick/touch-drag input instead of the original
+    // absolute +/-80 degree stick position, so dragging keeps turning.
+    float mYaw;          // radians relative to target heading, 0 = ahead
+    float mPitch;        // radians, positive = up
+    float mIdleSeconds;  // time without look input (car look return)
+    bool mHidCharacter;
+
     //Prevent wasteful constructor creation.
     FirstPersonCam( const FirstPersonCam& firstpersoncam );
     FirstPersonCam& operator=( const FirstPersonCam& firstpersoncam );

@@ -26,6 +26,10 @@
 #include <camera/supercammanager.h>
 
 #include <input/inputmanager.h>
+#include <debug/gamelog.h>
+#include <worldsim/character/charactermanager.h>
+#include <worldsim/character/character.h>
+#include <modloader_lua.hpp>
 
 //*****************************************************************************
 //
@@ -75,7 +79,11 @@ FirstPersonCam::FirstPersonCam() :
     mElevationDelta( 0.0f ),
     mFOVDelta( 0.0f ),
     mCollisionOffset( NULL ),
-    mNumCollisions( 0 )
+    mNumCollisions( 0 ),
+    mYaw( 0.0f ),
+    mPitch( 0.0f ),
+    mIdleSeconds( 0.0f ),
+    mHidCharacter( false )
 {
     mTargetPositionOffset.Set( 0.0f, 0.0f, 0.0f );
 }
@@ -107,6 +115,14 @@ FirstPersonCam::~FirstPersonCam()
 void FirstPersonCam::OnInit()
 {
     InitMyController();
+    // Eye-level view: the stock 1 m near plane cuts away the ground
+    // at the player's feet and the dashboard. SuperCamCentral resets
+    // the near plane on every camera activation, before Init().
+    SetNearPlane( 0.1f );
+    mYaw = 0.0f;
+    mPitch = 0.0f;
+    mIdleSeconds = 0.0f;
+    GameLog_Recordf( "Camera", "FirstPersonCam active (mod-declared)" );
 }
 
 //=============================================================================
@@ -127,6 +143,16 @@ void FirstPersonCam::OnShutdown()
     {
         GetInputManager()->SetGameState( Input::ACTIVE_GAMEPLAY );
     }
+    if ( mHidCharacter )
+    {
+        Character* pc = GetCharacterManager()->GetCharacter( 0 );
+        if ( pc )
+        {
+            pc->SetFadeAlpha( 255 );
+        }
+        mHidCharacter = false;
+    }
+    GameLog_Recordf( "Camera", "FirstPersonCam inactive" );
 }
 
 //=============================================================================
@@ -141,14 +167,16 @@ void FirstPersonCam::OnShutdown()
 //=============================================================================
 void FirstPersonCam::Update( unsigned int milliseconds )
 {
-    rAssert( mTarget );
-
-    if ( mTargetDirty )
+    if ( mTarget == NULL )
     {
-        //Update the position offset since we just got a new target.
-        mTarget->GetFirstPersonPosition( &mTargetPositionOffset );
-        mTargetDirty = false;
+        return;
     }
+
+    // Recompute the eye offset every frame: on foot it follows the
+    // animated head joint, in a car it is the seated driver's head
+    // relative to the vehicle, which rotates with the car.
+    mTarget->GetFirstPersonPosition( &mTargetPositionOffset );
+    mTargetDirty = false;
 
     if ( GetInputManager()->GetGameState() == Input::ACTIVE_GAMEPLAY || GetInputManager()->GetGameState() == Input::ACTIVE_ALL )
     {
@@ -157,68 +185,126 @@ void FirstPersonCam::Update( unsigned int milliseconds )
 
     if ( GetFlag((Flag)FIRST_TIME) || GetFlag((Flag)CUT) )
     {
-        mRotation = DEFAULT_ROTATION;
-        mElevation = DEFAULT_ELEVATION;
-        mRotationDelta = 0.0f;
-        mElevationDelta = 0.0f;
-        mFOVDelta = 0.0f;
-
+        mYaw = 0.0f;
+        mPitch = 0.0f;
+        mIdleSeconds = 0.0f;
         SetFlag( (Flag)FIRST_TIME, false );
         SetFlag( (Flag)CUT, false );
     }
 
-    //---------  Calculate positino and target
+    FirstPersonCameraConfig cfg;
+    bool declared = ModLoaderLua::GetInstance().GetFirstPersonCameraConfig( cfg );
+    bool inCar = mTarget->IsCar();
+    float dt = milliseconds / 1000.0f;
+    if ( dt > 0.1f ) dt = 0.1f;
 
-    float timeMod = milliseconds / 16.0f;
+    // Accumulated look: right stick and touch drag both arrive as
+    // stickX/stickY through SuperCamController.
+    float stickX = mController ? mController->GetAxisValue( SuperCamController::stickX ) : 0.0f;
+    float stickY = mController ? mController->GetAxisValue( SuperCamController::stickY ) : 0.0f;
+    const float LOOK_SPEED = rmt::DegToRadian( 150.0f ); // per second at full deflection
+    const float MAX_PITCH = rmt::DegToRadian( inCar ? 45.0f : 80.0f );
+    const float MAX_YAW_CAR = rmt::DegToRadian( 150.0f );
 
-    //place the target at the position and deal with controller input.
+    if ( stickX != 0.0f || stickY != 0.0f )
+    {
+        mIdleSeconds = 0.0f;
+        mYaw -= stickX * LOOK_SPEED * dt;
+        float invert = GetSuperCamManager()->GetSCC( GetPlayerID() )->IsInvertedCameraEnabled() ? 1.0f : -1.0f;
+        mPitch -= invert * stickY * LOOK_SPEED * dt; // matches original elevation mapping
+        if ( mPitch > MAX_PITCH ) mPitch = MAX_PITCH;
+        if ( mPitch < -MAX_PITCH ) mPitch = -MAX_PITCH;
+        if ( inCar )
+        {
+            if ( mYaw > MAX_YAW_CAR ) mYaw = MAX_YAW_CAR;
+            if ( mYaw < -MAX_YAW_CAR ) mYaw = -MAX_YAW_CAR;
+        }
+        else
+        {
+            while ( mYaw > rmt::PI ) mYaw -= 2.0f * rmt::PI;
+            while ( mYaw < -rmt::PI ) mYaw += 2.0f * rmt::PI;
+        }
+    }
+    else
+    {
+        mIdleSeconds += dt;
+        // In a car the view drifts back to straight ahead, like the
+        // original mod, unless the declaration disables it.
+        if ( inCar && declared && cfg.carLookReturn > 0.0f && mIdleSeconds > cfg.carLookReturn )
+        {
+            float step = rmt::DegToRadian( 120.0f ) * dt;
+            if ( mYaw > step ) mYaw -= step;
+            else if ( mYaw < -step ) mYaw += step;
+            else mYaw = 0.0f;
+            if ( mPitch > step ) mPitch -= step;
+            else if ( mPitch < -step ) mPitch += step;
+            else mPitch = 0.0f;
+        }
+    }
 
     rmt::Vector position, target;
     mTarget->GetPosition( &position );
     position.Add( mTargetPositionOffset );
-
-    //Take controller values and calculate desired rotation and position.
-    float desiredRot, desiredElev;
-    desiredRot = mRotation + ( MAX_ROT_ANGLE * -(mController->GetAxisValue( SuperCamController::stickX )) );
-
-    float invert = -1.0f;
-    if ( GetSuperCamManager()->GetSCC( GetPlayerID() )->IsInvertedCameraEnabled() )
+    if ( declared )
     {
-        invert = 1.0f;
+        position.y += cfg.eyeOffset - 0.05f; // offset already includes +0.05
     }
-
-    desiredElev = MAX_ELEV_ANGLE * ( invert * mController->GetAxisValue( SuperCamController::stickY ) ) + DEFAULT_ELEVATION;
-
-    float lag = FIRST_PERSON_CAM_LOOK_LAG * timeMod;
-    CLAMP_TO_ONE( lag );
-
-    MotionCubic( &mRotation, &mRotationDelta, desiredRot, lag );
-    MotionCubic( &mElevation, &mElevationDelta, desiredElev, lag );
-
-    rmt::SphericalToCartesian( DEFAULT_MAGNITUDE, mRotation, mElevation, &target.x, &target.z, &target.y );
 
     rmt::Vector targetHeading;
     mTarget->GetHeading( &targetHeading );
     rmt::Vector targetVUP;
     mTarget->GetVUP( &targetVUP );
 
+    // Look direction in target space: ahead rotated by yaw/pitch.
+    // SphericalToCartesian(magnitude, rotation, elevation) with the
+    // original defaults (PI/2, PI/2) points ahead after FillHeading.
+    rmt::SphericalToCartesian( DEFAULT_MAGNITUDE,
+                               DEFAULT_ROTATION + mYaw,
+                               DEFAULT_ELEVATION - mPitch,
+                               &target.x, &target.z, &target.y );
     rmt::Matrix mat;
     mat.Identity();
     mat.FillHeading( targetHeading, targetVUP );
-
     target.Transform( mat );
+
+    if ( declared && !inCar && cfg.eyeAhead != 0.0f )
+    {
+        rmt::Vector ahead = target;
+        ahead.Normalize();
+        ahead.Scale( cfg.eyeAhead );
+        position.Add( ahead );
+    }
     target.Add( position );
 
-    //---------  Goofin' with the FOV
+    // Declared FOV (vertical degrees); 0 keeps the engine default
+    // behaviour with the zoom toggle.
+    float declaredFov = inCar ? ( cfg.carFovDegrees > 0.0f ? cfg.carFovDegrees : cfg.fovDegrees )
+                              : cfg.fovDegrees;
+    if ( declared && declaredFov > 0.0f )
+    {
+        SetFOV( rmt::DegToRadian( declaredFov ) );
+    }
+    else
+    {
+        float zoom = mController ? mController->GetValue( SuperCamController::zToggle ) : 0.0f;
+        float FOV = GetFOV();
+        float timeMod = milliseconds / 16.0f;
+        FilterFov( zoom, FIRST_PERSON_CAM_MIN_FOV, FIRST_PERSON_CAM_MAX_FOV, FOV, mFOVDelta, SUPERCAM_DEFAULT_FOV_LAG, timeMod );
+        SetFOV( FOV );
+    }
 
-    float zoom = mController->GetValue( SuperCamController::zToggle );
-
-    float FOV = GetFOV();
-    FilterFov( zoom, FIRST_PERSON_CAM_MIN_FOV, FIRST_PERSON_CAM_MAX_FOV, FOV, mFOVDelta, SUPERCAM_DEFAULT_FOV_LAG, timeMod );
-
-    SetFOV( FOV );
-
-    //---------  Set values
+    // Hide the player's own body on foot so the head/shoulders do
+    // not block the eye; in a car the seated body stays visible.
+    bool wantHide = declared && cfg.hideCharacter && !inCar;
+    if ( wantHide != mHidCharacter )
+    {
+        Character* pc = GetCharacterManager()->GetCharacter( 0 );
+        if ( pc )
+        {
+            pc->SetFadeAlpha( wantHide ? 0 : 255 );
+        }
+        mHidCharacter = wantHide;
+    }
 
     SetCameraValues( milliseconds, position, target );
 }
@@ -261,7 +347,7 @@ void FirstPersonCam::UpdateForPhysics( unsigned int milliseconds )
         SetCameraValues( 0, camPos, camTarg );
     }
 
-    if ( mTarget->IsUnstable() )
+    if ( mTarget && mTarget->IsUnstable() )
     {
         int controllerID = GetInputManager()->GetControllerIDforPlayer( GetPlayerID() );
         GetSuperCamManager()->GetSCC( 0 )->ToggleFirstPerson( controllerID );
