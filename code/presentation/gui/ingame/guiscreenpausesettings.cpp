@@ -405,8 +405,13 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenPauseSettings" );
                     mNumActiveMenuItems;
                 mGuiMenuIndexToMenuItem[ mNumActiveMenuItems ] =
                     MENU_ITEM_ADJUST_FIRST_PERSON_VIEW;
+                // SELECTABLE is what lets A/tap fire
+                // GUI_MSG_MENU_SELECTION_MADE (CGuiMenu::MakeSelection
+                // silently ignores rows without it -- the other
+                // rows here are value toggles and never needed it,
+                // which is why clicking Adjust did nothing).
                 m_pMenu->AddMenuItem( pAdjust, NULL, NULL, NULL, NULL, NULL,
-                    SELECTION_ENABLED | TEXT_OUTLINE_ENABLED );
+                    SELECTION_ENABLED | SELECTABLE | TEXT_OUTLINE_ENABLED );
                 mNumActiveMenuItems++;
             }
         }
@@ -519,6 +524,25 @@ void CGuiScreenPauseSettings::HandleMessage
                 break;
             }
 
+            case GUI_MSG_CONTROLLER_SELECT:
+            {
+            #if defined(RAD_ANDROID)
+                // Log the click itself, before the menu acts on it,
+                // so a dead Adjust row is visible in the gamelog.
+                if( m_pMenu != NULL &&
+                    GetMenuItemFromGuiMenuIndex( m_pMenu->GetSelection() ) ==
+                        MENU_ITEM_ADJUST_FIRST_PERSON_VIEW )
+                {
+                    GameLog_Recordf( "Camera",
+                        "FP adjust click guiIndex=%d fpOn=%d",
+                        m_pMenu->GetSelection(),
+                        GetAndroidConfigurationManager()
+                            ->IsFirstPersonCameraEnabled() ? 1 : 0 );
+                }
+            #endif
+                break;
+            }
+
             case GUI_MSG_MENU_SELECTION_MADE:
             {
             #if defined(RAD_ANDROID)
@@ -536,6 +560,9 @@ void CGuiScreenPauseSettings::HandleMessage
                 }
                 if( logicalItem == MENU_ITEM_ADJUST_FIRST_PERSON_VIEW )
                 {
+                    GameLog_Recordf( "Camera",
+                        "FP adjust selection made guiIndex=%d, entering",
+                        static_cast<int>( param1 ) );
                     // Enter live adjust: first person on, unpause,
                     // FirstPersonCam takes the sticks from there.
                     GetSuperCamManager()->GetSCC( 0 )
@@ -839,6 +866,15 @@ void CGuiScreenPauseSettings::InitIntro()
             if( adjustMenuIndex != -1 )
             {
                 m_pMenu->SetMenuItemEnabled( adjustMenuIndex, fpOn );
+                if( !fpOn )
+                {
+                    // Keep the greyed row focusable so clicking it
+                    // reaches HandleMessage and logs the refusal
+                    // instead of silently doing nothing. It still
+                    // cannot enter adjust while Off.
+                    m_pMenu->GetMenuItem( adjustMenuIndex )->m_attributes |=
+                        SELECTION_ENABLED;
+                }
             }
         }
     }
