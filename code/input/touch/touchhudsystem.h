@@ -92,6 +92,8 @@ enum TouchHudControlId
     TOUCH_HUD_CONTROL_EDITOR_NEXT_LAYOUT, // 1/3, 2/3, 3/3 
     TOUCH_HUD_CONTROL_EDITOR_FINISH_MINIGAME, // este será unico para guardar y salir en el minijuego(menu de pausa)
     TOUCH_HUD_CONTROL_EDITOR_RESET, //icono RESET
+    // Appended last so existing customization indices do not shift.
+    TOUCH_HUD_CONTROL_CHARACTER_CAMERA_TOGGLE,
     TOUCH_HUD_CONTROL_EDITOR_ENTER_MINIGAME, // icono igual que entrar in-game y en menu(MoverControlesTactiles)
 
     TOUCH_HUD_CONTROL_COUNT

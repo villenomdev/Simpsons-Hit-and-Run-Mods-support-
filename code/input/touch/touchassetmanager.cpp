@@ -482,6 +482,7 @@ tSprite* TouchAssetManager::GetSpriteForControl( TouchHudControlId controlId ) c
         }
 
         case TOUCH_HUD_CONTROL_VEHICLE_CAMERA_TOGGLE:
+        case TOUCH_HUD_CONTROL_CHARACTER_CAMERA_TOGGLE:
         {
             return GetSprite(TOUCH_ASSET_VEHICLE_CAMERA_TOGGLE);
         }

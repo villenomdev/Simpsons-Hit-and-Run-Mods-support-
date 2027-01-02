@@ -1157,6 +1157,18 @@ void TouchHudSystem::InitializeDefaultControls()
         "CharacterSprint"
     );
 
+    // Camera toggle on foot, same spot as the vehicle one. Without
+    // a mod declaring first-person camera it cycles the stock
+    // walking cameras; with one it reaches first person.
+    AddControl(
+        TOUCH_HUD_CONTROL_CHARACTER_CAMERA_TOGGLE,
+        TOUCH_PROFILE_CHARACTER,
+        TOUCH_ACTION_CAMERA_TOGGLE,
+        TouchRect( 0.06f, 0.42f, 0.08f, 0.16f ),
+        true,
+        "CharacterCameraToggle"
+    );
+
     // -------------------------------------------------------------------------
     // Vehicle buttons
     // -------------------------------------------------------------------------
