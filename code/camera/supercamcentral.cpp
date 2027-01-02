@@ -647,6 +647,13 @@ void SuperCamCentral::UpdateCameraCollisionSphereRadius(float radius)
 //=============================================================================
 bool SuperCamCentral::FirstPersonDeclared()
 {
+    // Built-in port option (Options > First Person Camera) enables
+    // first person with no mod at all; a mod declaration also enables
+    // it and keeps its own settings.
+    if ( GetAndroidConfigurationManager()->IsFirstPersonCameraEnabled() )
+    {
+        return true;
+    }
     FirstPersonCameraConfig cfg;
     return ModLoaderLua::GetInstance().GetFirstPersonCameraConfig( cfg );
 }
