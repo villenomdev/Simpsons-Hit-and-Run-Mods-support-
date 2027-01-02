@@ -81,6 +81,8 @@ void AndroidConfigurationManager::SetDefaults()
     m_enableMods = true;
     m_safeFrontend = false;
     m_enableGamelog = true;
+    m_firstPersonCamera = false;
+    m_carInteriors = false;
     strncpy( m_modsPath, "/storage/emulated/0/Simpsons Hit and Run/mods", sizeof( m_modsPath ) );
     m_modsPath[ sizeof( m_modsPath ) - 1 ] = '\0';
     m_activeMod[ 0 ] = '\0';
@@ -244,6 +246,16 @@ bool AndroidConfigurationManager::IsGamelogEnabled() const
     return m_enableGamelog;
 }
 
+bool AndroidConfigurationManager::IsFirstPersonCameraEnabled() const
+{
+    return m_firstPersonCamera;
+}
+
+bool AndroidConfigurationManager::IsCarInteriorsEnabled() const
+{
+    return m_carInteriors;
+}
+
 const char* AndroidConfigurationManager::GetModsPath() const
 {
     return m_modsPath;
@@ -291,6 +303,20 @@ void AndroidConfigurationManager::SetGamelogEnabled( bool enabled )
     m_enableGamelog = enabled;
     m_dirty = true;
     GameLog::SetEnabled( enabled );
+}
+
+void AndroidConfigurationManager::SetFirstPersonCameraEnabled( bool enabled )
+{
+    if( m_firstPersonCamera == enabled ) return;
+    m_firstPersonCamera = enabled;
+    m_dirty = true;
+}
+
+void AndroidConfigurationManager::SetCarInteriorsEnabled( bool enabled )
+{
+    if( m_carInteriors == enabled ) return;
+    m_carInteriors = enabled;
+    m_dirty = true;
 }
 
 void AndroidConfigurationManager::SetModsPath( const char* path )
@@ -510,6 +536,10 @@ void AndroidConfigurationManager::WriteConfigurationFile()
     fprintf( file, "# ------------------------------------------------------------\n" );
     fprintf( file, "# enable_gamelog: true/false (generate diagnostic gamelog.txt on storage)\n" );
     fprintf( file, "enable_gamelog=%s\n", m_enableGamelog ? "true" : "false" );
+    fprintf( file, "# first_person_camera: true/false (built-in first person camera in the camera cycle, no mod needed)\n" );
+    fprintf( file, "first_person_camera=%s\n", m_firstPersonCamera ? "true" : "false" );
+    fprintf( file, "# car_interiors: true/false (built-in procedural car interiors and clear windows)\n" );
+    fprintf( file, "car_interiors=%s\n", m_carInteriors ? "true" : "false" );
 
     fclose( file );
 }
@@ -646,6 +676,14 @@ void AndroidConfigurationManager::ParseLine( const char* line )
     else if( strcmp( key, "enable_gamelog" ) == 0 || strcmp( key, "gamelog" ) == 0 )
     {
         m_enableGamelog = this->ParseBool( value, m_enableGamelog );
+    }
+    else if( strcmp( key, "first_person_camera" ) == 0 )
+    {
+        m_firstPersonCamera = this->ParseBool( value, m_firstPersonCamera );
+    }
+    else if( strcmp( key, "car_interiors" ) == 0 )
+    {
+        m_carInteriors = this->ParseBool( value, m_carInteriors );
     }
 }
 

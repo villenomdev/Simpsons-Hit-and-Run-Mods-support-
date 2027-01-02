@@ -17,6 +17,8 @@ public:
     bool IsModsEnabled() const;
     bool IsSafeFrontendEnabled() const;
     bool IsGamelogEnabled() const;
+    bool IsFirstPersonCameraEnabled() const;
+    bool IsCarInteriorsEnabled() const;
     const char* GetModsPath() const;
     const char* GetActiveMod() const;
     const char* GetActiveMod2() const;
@@ -27,6 +29,8 @@ public:
     void SetModsEnabled( bool enabled );
     void SetSafeFrontendEnabled( bool enabled );
     void SetGamelogEnabled( bool enabled );
+    void SetFirstPersonCameraEnabled( bool enabled );
+    void SetCarInteriorsEnabled( bool enabled );
     void SetModsPath( const char* path );
     void SetActiveMod( const char* modName );
     void SetActiveMods( const char* modName, const char* modName2 );
@@ -59,6 +63,8 @@ private:
     bool m_enableMods;
     bool m_safeFrontend;
     bool m_enableGamelog;
+    bool m_firstPersonCamera;
+    bool m_carInteriors;
     bool m_dirty;
 
     char m_modsPath[ 512 ];
