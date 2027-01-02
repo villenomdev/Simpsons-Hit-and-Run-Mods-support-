@@ -16,7 +16,7 @@
 //
 VehicleMappable::VehicleMappable( void )
 :
-Mappable(Input::ACTIVE_GAMEPLAY),
+Mappable(Input::ACTIVE_GAMEPLAY | Input::ACTIVE_FIRST_PERSON),
 mpHumanVehicleController( 0 ),
 mIsWheel( false ),
 mIsWheelA( false )
