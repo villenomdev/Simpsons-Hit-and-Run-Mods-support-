@@ -61,6 +61,12 @@ public:
     void SetCollisionOffset( const rmt::Vector* offset, unsigned int numCollisions, const rmt::Vector& groundOffset );
     float GetCollisionRadius() const { return GetNearPlane() / 2.0f; };
 
+    // Adjust First Person View (Pause > Options > Settings):
+    // left stick lateral/height, right stick forward/back,
+    // camera button resets, A/select exits and saves per vehicle.
+    static void RequestAdjustView();
+    static bool IsAdjustingView();
+
 protected:
     //Override this if you want to get initted.
     virtual void OnInit();

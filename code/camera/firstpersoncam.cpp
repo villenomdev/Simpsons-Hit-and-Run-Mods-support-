@@ -31,6 +31,8 @@
 #include <worldsim/character/character.h>
 #include <modloader_lua.hpp>
 #include <data/config/androidconfigurationmanager.h>
+#include <string.h>
+#include <stdio.h>
 
 //*****************************************************************************
 //
@@ -54,6 +56,32 @@ const float FIRST_PERSON_CAM_MAX_FOV = SUPERCAM_DEFAULT_MAX_FOV;
 const float FIRST_PERSON_CAM_LOOK_LAG = SUPERCAM_DEFAULT_FOV_LAG;
 #endif
 
+
+// Adjust First Person View state (round 107): entered from
+// Pause > Options > Settings, live preview in the game with
+// character/vehicle input suppressed (ACTIVE_ANIM_CAM, which
+// only the camera controller accepts), saved per vehicle.
+static bool sAdjustRequested = false;
+static bool sAdjusting = false;
+static bool sAdjustWaitRelease = false;
+static float sAdjX = 0.0f, sAdjY = 0.0f, sAdjZ = 0.0f;
+static char sAdjKey[ 64 ] = "";
+static bool sPrevCameraToggle = false;
+static bool sPrevSelect = false;
+static char sLastLoadedKey[ 64 ] = "";
+
+void FirstPersonCam::RequestAdjustView() { sAdjustRequested = true; }
+bool FirstPersonCam::IsAdjustingView() { return sAdjusting || sAdjustRequested; }
+
+static void SaveAdjustView( const char* why )
+{
+    GetAndroidConfigurationManager()->SetFirstPersonViewOffset(
+        sAdjKey, sAdjX, sAdjY, sAdjZ );
+    GetAndroidConfigurationManager()->Save();
+    GameLog_Recordf( "Camera",
+        "FP adjust saved (%s) vehicle=%s offset=(%.3f,%.3f,%.3f)",
+        why, sAdjKey, sAdjX, sAdjY, sAdjZ );
+}
 
 //*****************************************************************************
 //
@@ -162,6 +190,11 @@ void FirstPersonCam::OnShutdown()
         }
         mHidCharacter = false;
     }
+    if ( sAdjusting )
+    {
+        SaveAdjustView( "camera shutdown" );
+        sAdjusting = false;
+    }
     GameLog_Recordf( "Camera", "FirstPersonCam inactive" );
 }
 
@@ -208,6 +241,107 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     bool inCar = mTarget->IsCar();
     float dt = milliseconds / 1000.0f;
     if ( dt > 0.1f ) dt = 0.1f;
+
+    // Saved eye offset for this vehicle (name is stable across
+    // sessions and includes mod vehicles; on foot uses "onfoot").
+    char viewKey[ 64 ];
+    if ( inCar && mTarget->GetName() != NULL && mTarget->GetName()[ 0 ] != '\0' )
+    {
+        snprintf( viewKey, sizeof( viewKey ), "%s", mTarget->GetName() );
+    }
+    else if ( inCar )
+    {
+        snprintf( viewKey, sizeof( viewKey ), "vehicle%u", mTarget->GetID() );
+    }
+    else
+    {
+        snprintf( viewKey, sizeof( viewKey ), "onfoot" );
+    }
+    float viewOffX = 0.0f, viewOffY = 0.0f, viewOffZ = 0.0f;
+    bool viewLoaded = GetAndroidConfigurationManager()
+        ->GetFirstPersonViewOffset( viewKey, viewOffX, viewOffY, viewOffZ );
+    if ( strcmp( sLastLoadedKey, viewKey ) != 0 )
+    {
+        snprintf( sLastLoadedKey, sizeof( sLastLoadedKey ), "%s", viewKey );
+        if ( viewLoaded )
+        {
+            GameLog_Recordf( "Camera",
+                "FP view offset loaded vehicle=%s offset=(%.3f,%.3f,%.3f)",
+                viewKey, viewOffX, viewOffY, viewOffZ );
+        }
+    }
+
+    if ( sAdjustRequested && !sAdjusting )
+    {
+        sAdjustRequested = false;
+        sAdjusting = true;
+        sAdjustWaitRelease = true;
+        snprintf( sAdjKey, sizeof( sAdjKey ), "%s", viewKey );
+        sAdjX = viewOffX; sAdjY = viewOffY; sAdjZ = viewOffZ;
+        GameLog_Recordf( "Camera",
+            "FP adjust enter vehicle=%s offset=(%.3f,%.3f,%.3f) left=lateral/height right=forward/back camera=reset select=exit+save",
+            sAdjKey, sAdjX, sAdjY, sAdjZ );
+    }
+    if ( sAdjusting )
+    {
+        // Freeze character/vehicle: only the camera controller
+        // accepts ACTIVE_ANIM_CAM.
+        GetInputManager()->SetGameState( Input::ACTIVE_ANIM_CAM );
+        if ( strcmp( sAdjKey, viewKey ) != 0 )
+        {
+            // Vehicle changed under us: save for the old one and
+            // start from the new vehicle's saved offset.
+            SaveAdjustView( "vehicle changed" );
+            snprintf( sAdjKey, sizeof( sAdjKey ), "%s", viewKey );
+            sAdjX = viewOffX; sAdjY = viewOffY; sAdjZ = viewOffZ;
+        }
+        float lx = 0.0f, ly = 0.0f, rz = 0.0f;
+        bool camToggle = false, selectBtn = false;
+        if ( mController )
+        {
+            lx = mController->GetValue( SuperCamController::moveRight ) -
+                 mController->GetValue( SuperCamController::moveLeft );
+            ly = mController->GetValue( SuperCamController::moveUp ) -
+                 mController->GetValue( SuperCamController::moveDown );
+            rz = mController->GetAxisValue( SuperCamController::stickY );
+            camToggle = mController->GetValue( SuperCamController::cameraToggle ) > 0.5f;
+            selectBtn = mController->GetValue( SuperCamController::A ) > 0.5f;
+        }
+        const float ADJ_DEAD = 0.18f;
+        if ( rmt::Fabs( lx ) < ADJ_DEAD ) lx = 0.0f;
+        if ( rmt::Fabs( ly ) < ADJ_DEAD ) ly = 0.0f;
+        if ( rmt::Fabs( rz ) < ADJ_DEAD ) rz = 0.0f;
+        const float ADJ_SPEED = 0.35f; // metres per second
+        sAdjX += lx * ADJ_SPEED * dt;
+        sAdjY += ly * ADJ_SPEED * dt;
+        sAdjZ += rz * ADJ_SPEED * dt;
+        if ( sAdjX < -0.60f ) sAdjX = -0.60f;
+        if ( sAdjX >  0.60f ) sAdjX =  0.60f;
+        if ( sAdjY < -0.50f ) sAdjY = -0.50f;
+        if ( sAdjY >  0.60f ) sAdjY =  0.60f;
+        if ( sAdjZ < -0.60f ) sAdjZ = -0.60f;
+        if ( sAdjZ >  0.80f ) sAdjZ =  0.80f;
+        if ( camToggle && !sPrevCameraToggle && !sAdjustWaitRelease )
+        {
+            sAdjX = sAdjY = sAdjZ = 0.0f;
+            GameLog_Recordf( "Camera",
+                "FP adjust reset vehicle=%s offset=(0,0,0)", sAdjKey );
+        }
+        if ( sAdjustWaitRelease && !selectBtn && !camToggle )
+        {
+            sAdjustWaitRelease = false;
+        }
+        else if ( selectBtn && !sPrevSelect && !sAdjustWaitRelease )
+        {
+            SaveAdjustView( "exit" );
+            sAdjusting = false;
+            GetInputManager()->SetGameState( Input::ACTIVE_FIRST_PERSON );
+            GameLog_Recordf( "Camera", "FP adjust exit vehicle=%s", sAdjKey );
+        }
+        sPrevCameraToggle = camToggle;
+        sPrevSelect = selectBtn;
+        viewOffX = sAdjX; viewOffY = sAdjY; viewOffZ = sAdjZ;
+    }
 
     // On foot, keep the view direction absolute in the world. Move
     // direction is camera-relative and the character turns toward
@@ -276,7 +410,7 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     const float MAX_PITCH = rmt::DegToRadian( inCar ? 45.0f : 80.0f );
     const float MAX_YAW_CAR = rmt::DegToRadian( 150.0f );
 
-    if ( stickX != 0.0f || stickY != 0.0f )
+    if ( !sAdjusting && ( stickX != 0.0f || stickY != 0.0f ) )
     {
         mIdleSeconds = 0.0f;
         float curveX = stickX * rmt::Fabs( stickX );
@@ -345,6 +479,14 @@ void FirstPersonCam::Update( unsigned int milliseconds )
         ahead.Normalize();
         ahead.Scale( cfg.eyeAhead );
         position.Add( ahead );
+    }
+    // Adjust First Person View offset, in target space
+    // (x lateral, y height, z forward), first person only.
+    if ( viewOffX != 0.0f || viewOffY != 0.0f || viewOffZ != 0.0f )
+    {
+        rmt::Vector localOff( viewOffX, viewOffY, viewOffZ );
+        localOff.Transform( mat );
+        position.Add( localOff );
     }
     target.Add( position );
 

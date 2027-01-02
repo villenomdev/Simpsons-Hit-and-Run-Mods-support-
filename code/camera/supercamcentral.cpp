@@ -30,6 +30,7 @@
 //========================================
 #include <camera/supercam.h>
 #include <camera/supercamcentral.h>
+#include <camera/firstpersoncam.h>
 #include <camera/animatedcam.h>
 #include <camera/conversationcam.h>
 #include <camera/frustrumdrawable.h>
@@ -647,15 +648,15 @@ void SuperCamCentral::UpdateCameraCollisionSphereRadius(float radius)
 //=============================================================================
 bool SuperCamCentral::FirstPersonDeclared()
 {
-    // Built-in port option (Options > First Person Camera) enables
-    // first person with no mod at all; a mod declaration also enables
-    // it and keeps its own settings.
-    if ( GetAndroidConfigurationManager()->IsFirstPersonCameraEnabled() )
-    {
-        return true;
-    }
-    FirstPersonCameraConfig cfg;
-    return ModLoaderLua::GetInstance().GetFirstPersonCameraConfig( cfg );
+    // Master switch (round 107): Options > First Person (Off)
+    // disables every first-person element at once -- camera in
+    // the cycle, sensitivity, Adjust First Person View, glass
+    // transparency and the special analog behaviour -- even if
+    // an active mod declares FirstPersonCameraSupport. Saved
+    // per-vehicle view positions stay stored, inactive, and
+    // turning it On reactivates everything, including a
+    // declaring mod's own settings.
+    return GetAndroidConfigurationManager()->IsFirstPersonCameraEnabled();
 }
 
 void SuperCamCentral::Update( unsigned int milliseconds, bool isFirstSubstep )
@@ -675,6 +676,19 @@ void SuperCamCentral::Update( unsigned int milliseconds, bool isFirstSubstep )
             GameLog_Recordf( "Camera", "StartInFirstPerson declared by active mod" );
         }
         mFirstPersonStartChecked = true;
+    }
+
+    // Master switch turned Off while first person was active:
+    // leave it at once (glass restores with the camera change).
+    if ( !FirstPersonDeclared() && mActiveSuperCam != NULL &&
+         mActiveSuperCam->GetType() == SuperCam::FIRST_PERSON_CAM )
+    {
+        mFirstPersonPreferred = false;
+        SelectSuperCam( ( mTarget && mTarget->IsCar() )
+                            ? SuperCam::FOLLOW_CAM : SuperCam::WALKER_CAM,
+                        SuperCamCentral::CUT | SuperCamCentral::FORCE, 0 );
+        GameLog_Recordf( "Camera",
+            "First person disabled by master switch, leaving FP cam" );
     }
 
     #if defined(RAD_XBOX) || defined(RAD_WIN32)
@@ -697,6 +711,7 @@ void SuperCamCentral::Update( unsigned int milliseconds, bool isFirstSubstep )
         if ( mController &&
             !mCameraToggling &&
             cameraTogglePressed &&
+            !FirstPersonCam::IsAdjustingView() &&
             AllowCameraToggle() &&
             GetGameplayManager()->GetGameType() != GameplayManager::GT_SUPERSPRINT &&
             mActiveSuperCam &&
@@ -1451,6 +1466,13 @@ void SuperCamCentral::SelectSuperCam( SuperCam::Type type, int flags, unsigned i
     // follow/walker cameras land back in first person. This covers
     // entering/leaving a car and returning from conversation,
     // animated and static cameras, which still take over above.
+    if ( type == SuperCam::FIRST_PERSON_CAM && !FirstPersonDeclared() )
+    {
+        // Master switch Off: no path may enter first person.
+        mFirstPersonPreferred = false;
+        type = ( mTarget && mTarget->IsCar() )
+                   ? SuperCam::FOLLOW_CAM : SuperCam::WALKER_CAM;
+    }
     if ( mFirstPersonPreferred && FirstPersonDeclared() &&
          ( type == SuperCam::FOLLOW_CAM || type == SuperCam::NEAR_FOLLOW_CAM ||
            type == SuperCam::FAR_FOLLOW_CAM || type == SuperCam::WALKER_CAM ||
@@ -2352,7 +2374,7 @@ bool SuperCamCentral::IsLegalType( SuperCam::Type type )
     if ( type == SuperCam::STATIC_CAM ||
          type == SuperCam::RAIL_CAM ||
          type == SuperCam::CONVERSATION_CAM ||
-         (type == SuperCam::FIRST_PERSON_CAM && (!mTarget->IsCar() || FirstPersonDeclared())) ||
+         (type == SuperCam::FIRST_PERSON_CAM && FirstPersonDeclared()) ||
          (mTarget != NULL && mTarget->IsCar() && type == SuperCam::REVERSE_CAM) ||
          type == SuperCam::ANIMATED_CAM ||
          type == SuperCam::RELATIVE_ANIMATED_CAM ||

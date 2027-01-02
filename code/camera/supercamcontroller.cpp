@@ -175,6 +175,11 @@ void SuperCamController::LoadControllerMappings( unsigned int controllerId )
     Map( "feMouseUp", mouseLookUp, 0, controllerId );
     Map( "feMouseDown", mouseLookDown, 0, controllerId );
     #endif
+    // Left stick, for Adjust First Person View (lateral/height).
+    Map( "MoveLeft", moveLeft, 0, controllerId );
+    Map( "MoveRight", moveRight, 0, controllerId );
+    Map( "MoveUp", moveUp, 0, controllerId );
+    Map( "MoveDown", moveDown, 0, controllerId );
 }
 
 //=============================================================================
