@@ -4257,6 +4257,17 @@ void Vehicle::GetFirstPersonPosition( rmt::Vector* position )
             const rmt::Vector seat = mDriverLocation;
             if( seat.x != 0.0f || seat.y != 0.0f || seat.z != 0.0f )
             {
+                // Round 105: tall vehicles (fire truck cab) seat the
+                // driver high and far from the windshield; the head
+                // minus pull-back sat inside the cab facing opaque
+                // panels. General rule by vehicle size, not by name:
+                // in a tall vehicle put the eye at seated eye height
+                // and forward in the seat box, toward the windshield.
+                if( mExtents.y > 1.15f )
+                {
+                    if( local.y < seat.y + 0.85f ) local.y = seat.y + 0.85f;
+                    if( local.z < seat.z + 0.30f ) local.z = seat.z + 0.30f;
+                }
                 rmt::Vector clamped = local;
                 if( clamped.x < seat.x - 0.35f ) clamped.x = seat.x - 0.35f;
                 if( clamped.x > seat.x + 0.35f ) clamped.x = seat.x + 0.35f;
@@ -4295,6 +4306,28 @@ void Vehicle::GetFirstPersonPosition( rmt::Vector* position )
              horiz < maxHoriz )
         {
             sLoggedFallback = false;
+            // Round 105: full FP eye positioning log, once per
+            // vehicle change, so cab placement is diagnosed from
+            // numbers (seat/head/eye/extents) not screenshots.
+            static const Vehicle* sLastLoggedVehicle = NULL;
+            if( sLastLoggedVehicle != this )
+            {
+                sLastLoggedVehicle = this;
+                rmt::Matrix inv2 = mTransform;
+                inv2.Invert();
+                rmt::Vector eyeLocal;
+                rmt::Vector eyeWorld;
+                eyeWorld.Add( vehiclePos, offset );
+                inv2.Transform( eyeWorld, &eyeLocal );
+                GameLog_Recordf( "Camera",
+                    "FP eye vehicle=%s id=%d seat=(%.2f,%.2f,%.2f) passenger=(%.2f,%.2f,%.2f) eyeLocal=(%.2f,%.2f,%.2f) eyeOffset=(%.2f,%.2f,%.2f) extents=(%.2f,%.2f,%.2f)",
+                    mName ? mName : "(null)", (int)mVehicleID,
+                    mDriverLocation.x, mDriverLocation.y, mDriverLocation.z,
+                    mPassengerLocation.x, mPassengerLocation.y, mPassengerLocation.z,
+                    eyeLocal.x, eyeLocal.y, eyeLocal.z,
+                    offset.x, offset.y, offset.z,
+                    mExtents.x, mExtents.y, mExtents.z );
+            }
             *position = offset;
             return;
         }

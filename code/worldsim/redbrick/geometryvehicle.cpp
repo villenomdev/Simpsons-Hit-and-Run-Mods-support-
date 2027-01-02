@@ -67,7 +67,11 @@ struct FirstPersonGlassCallback : public tDrawable::ShaderCallback
 {
     bool clear;
     int matched;
-    explicit FirstPersonGlassCallback( bool c ) : clear( c ), matched( 0 ) {}
+    char firstName[ 64 ];
+    explicit FirstPersonGlassCallback( bool c ) : clear( c ), matched( 0 )
+    {
+        firstName[ 0 ] = '\0';
+    }
     virtual tShader* Process( tShader* shader )
     {
         if( shader == NULL ) return shader;
@@ -78,9 +82,19 @@ struct FirstPersonGlassCallback : public tDrawable::ShaderCallback
         for( ; name[ i ] && i < 127; ++i )
             lower[ i ] = (char)tolower( (unsigned char)name[ i ] );
         lower[ i ] = '\0';
+        // Round 105: the game's glass shaders are authored with the
+        // misspelling "Windsheild*_m" (cFire_v: WindsheildTx_m), so
+        // matching only the correct spelling found zero shaders on
+        // every vehicle and the windshield stayed opaque in FP.
         if( strstr( lower, "glass" ) || strstr( lower, "window" ) ||
-            strstr( lower, "windshield" ) || strstr( lower, "windscreen" ) )
+            strstr( lower, "windshield" ) || strstr( lower, "windscreen" ) ||
+            strstr( lower, "windsheild" ) )
         {
+            if( matched == 0 )
+            {
+                strncpy( firstName, name, sizeof( firstName ) - 1 );
+                firstName[ sizeof( firstName ) - 1 ] = '\0';
+            }
             ++matched;
             shader->SetInt( PDDI_SP_BLENDMODE, PDDI_BLEND_ALPHA );
             shader->SetInt( PDDI_SP_EMISSIVEALPHA, clear ? 45 : 255 );
@@ -1131,9 +1145,10 @@ END_PROFILE("GeometryVehicle::Ghost")
             }
             mGlassClearedForFirstPerson = firstPerson;
             GameLog_Recordf( "Camera",
-                "FP glass %s: vehicleID=%d glassShaders=%d",
+                "FP glass %s: vehicleID=%d glassShaders=%d firstShader=%s",
                 firstPerson ? "transparent" : "restored",
-                (int)mVehicleOwner->mVehicleID, cb.matched );
+                (int)mVehicleOwner->mVehicleID, cb.matched,
+                cb.firstName[ 0 ] ? cb.firstName : "(none)" );
         }
     }
 
