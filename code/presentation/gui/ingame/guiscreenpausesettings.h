@@ -70,6 +70,7 @@ private:
         MENU_ITEM_RADAR,
     #if defined(RAD_ANDROID)
         MENU_ITEM_FIRST_PERSON_SENSITIVITY,
+        MENU_ITEM_ADJUST_FIRST_PERSON_VIEW,
     #endif
     #if !defined(RAD_PC) //&& !defined(RAD_ANDROID) // temporalmente desactivado la opcion del menu vibracion en android
         MENU_ITEM_VIBRATION,

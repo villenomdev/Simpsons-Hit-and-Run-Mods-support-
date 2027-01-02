@@ -22,6 +22,10 @@
 #include <presentation/gui/guisystem.h>
 
 #include <camera/supercammanager.h>
+#include <camera/firstpersoncam.h>
+#include <debug/gamelog.h>
+#include "../../../../libs/scrooby/src/FeGroup.h"
+#include "../../../../libs/scrooby/src/FeText.h"
 #include <camera/supercamcentral.h>
 #include <input/inputmanager.h>
 #include <memory/srrmemory.h>
@@ -80,6 +84,8 @@ const char* PAUSE_SETTINGS_MENU_ITEMS[] =
     // Reuses the hidden Tutorial group (no free element on this
     // page) as the First Person Sensitivity row, below Radar.
     "Tutorial",
+    // No authored group: created below, under Sensitivity.
+    "AdjustFirstPersonView",
 #endif
 #if !defined(RAD_PC) //&& !defined(RAD_ANDROID)
     "Vibration",
@@ -172,6 +178,10 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenPauseSettings" );
     {
         const char* item = PAUSE_SETTINGS_MENU_ITEMS[ i ];
 
+        if( i == MENU_ITEM_ADJUST_FIRST_PERSON_VIEW )
+        {
+            continue; // added manually below the Sensitivity row
+        }
         const bool added = AddPauseSettingsMenuItemIfAvailable
         (
             pPage,
@@ -366,6 +376,43 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenPauseSettings" );
     }
 #endif
 
+    #if defined(RAD_ANDROID)
+    // Adjust First Person View row, directly below Sensitivity.
+    // The page has no free authored element, so create a text in
+    // the Tutorial group copying the Sensitivity label's style.
+    {
+        Scrooby::Group* pSensGroup = pPage->GetGroup( "Tutorial" );
+        FeGroup* pFeGroup = dynamic_cast<FeGroup*>( pSensGroup );
+        Scrooby::Text* pLabel = pSensGroup ? pSensGroup->GetText( "Tutorial" ) : NULL;
+        if( pFeGroup != NULL && pLabel != NULL )
+        {
+            int lx = 0, ly = 0, lw = 0, lh = 0;
+            pLabel->GetBoundingBoxCenter( lx, ly );
+            pLabel->GetBoundingBoxSize( lw, lh );
+            FeText* pAdjust = pFeGroup->AddText( "AdjustFirstPersonView", 0, 0 );
+            if( pAdjust != NULL )
+            {
+                pAdjust->SetTextStyle( "font1_14" );
+                pAdjust->AddHardCodedString( "Adjust First Person View" );
+                pAdjust->SetBoundingBoxSize( lw < 340 ? 340 : lw, lh );
+                pAdjust->SetHorizontalJustification( pLabel->GetHorizontalJustification() );
+                pAdjust->SetVerticalJustification( pLabel->GetVerticalJustification() );
+                pAdjust->SetColour( pLabel->GetColour() );
+                pAdjust->SetAlpha( 1.0f );
+                pAdjust->SetPositionOfCenter( lx, ly - 38 );
+                pAdjust->SetVisible( true );
+                mMenuItemToGuiMenuIndex[ MENU_ITEM_ADJUST_FIRST_PERSON_VIEW ] =
+                    mNumActiveMenuItems;
+                mGuiMenuIndexToMenuItem[ mNumActiveMenuItems ] =
+                    MENU_ITEM_ADJUST_FIRST_PERSON_VIEW;
+                m_pMenu->AddMenuItem( pAdjust, NULL, NULL, NULL, NULL, NULL,
+                    SELECTION_ENABLED | TEXT_OUTLINE_ENABLED );
+                mNumActiveMenuItems++;
+            }
+        }
+    }
+    #endif
+
 #ifdef RAD_GAMECUBE
     // change "Vibration" text to "Rumble"
     //
@@ -469,6 +516,41 @@ void CGuiScreenPauseSettings::HandleMessage
                 //
                 m_pParent->HandleMessage( GUI_MSG_UNPAUSE_INGAME );
 
+                break;
+            }
+
+            case GUI_MSG_MENU_SELECTION_MADE:
+            {
+            #if defined(RAD_ANDROID)
+                const int logicalItem =
+                    GetMenuItemFromGuiMenuIndex( static_cast<int>( param1 ) );
+                if( logicalItem == MENU_ITEM_ADJUST_FIRST_PERSON_VIEW &&
+                    !GetAndroidConfigurationManager()
+                        ->IsFirstPersonCameraEnabled() )
+                {
+                    // Master switch Off: adjust stays inactive,
+                    // saved positions are kept untouched.
+                    GameLog_Recordf( "Camera",
+                        "FP adjust ignored: First Person is Off" );
+                    break;
+                }
+                if( logicalItem == MENU_ITEM_ADJUST_FIRST_PERSON_VIEW )
+                {
+                    // Enter live adjust: first person on, unpause,
+                    // FirstPersonCam takes the sticks from there.
+                    GetSuperCamManager()->GetSCC( 0 )
+                        ->SetFirstPersonPreferred( true );
+                    GetSuperCamManager()->GetSCC( 0 )->SelectSuperCam
+                    (
+                        SuperCam::FIRST_PERSON_CAM,
+                        SuperCamCentral::CUT,
+                        0
+                    );
+                    FirstPersonCam::RequestAdjustView();
+                    m_pParent->HandleMessage( GUI_MSG_UNPAUSE_INGAME );
+                    break;
+                }
+            #endif
                 break;
             }
 
@@ -747,6 +829,17 @@ void CGuiScreenPauseSettings::InitIntro()
                 sensMenuIndex,
                 GetAndroidConfigurationManager()->GetFirstPersonSensitivity() - 1
             );
+            // Master switch Off: sensitivity and adjust rows are
+            // inactive (values/positions stay saved).
+            const bool fpOn = GetAndroidConfigurationManager()
+                ->IsFirstPersonCameraEnabled();
+            m_pMenu->SetMenuItemEnabled( sensMenuIndex, fpOn );
+            const int adjustMenuIndex =
+                GetGuiMenuIndexFromMenuItem( MENU_ITEM_ADJUST_FIRST_PERSON_VIEW );
+            if( adjustMenuIndex != -1 )
+            {
+                m_pMenu->SetMenuItemEnabled( adjustMenuIndex, fpOn );
+            }
         }
     }
 #endif
@@ -1200,7 +1293,8 @@ bool CGuiScreenPauseSettings::IsAndroidOptionalMenuItem( int logicalMenuItem ) c
 {
     return logicalMenuItem == MENU_ITEM_INVERT_CAM_CONTROL ||
            logicalMenuItem == MENU_ITEM_VIBRATION ||
-           logicalMenuItem == MENU_ITEM_FIRST_PERSON_SENSITIVITY;
+           logicalMenuItem == MENU_ITEM_FIRST_PERSON_SENSITIVITY ||
+           logicalMenuItem == MENU_ITEM_ADJUST_FIRST_PERSON_VIEW;
 }
 
 bool CGuiScreenPauseSettings::HasMenuItem( int logicalMenuItem ) const
