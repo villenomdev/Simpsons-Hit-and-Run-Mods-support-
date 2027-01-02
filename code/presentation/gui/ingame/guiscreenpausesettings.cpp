@@ -260,7 +260,7 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenPauseSettings" );
     #if defined(RAD_ANDROID)
     // First Person Sensitivity row: the Tutorial group, relabelled
     // and moved to directly below Radar (Vibration, when present,
-    // shifts one row down). Value is a 1-10 bar, default 5.
+    // shifts one row down). Value is a number 1-10, default 5.
     {
         const int sensIndex =
             GetGuiMenuIndexFromMenuItem( MENU_ITEM_FIRST_PERSON_SENSITIVITY );
@@ -322,14 +322,9 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenPauseSettings" );
                 if( w < 260 ) pValue->SetBoundingBoxSize( 260, h );
                 for( int v = 1; v <= 10; ++v )
                 {
-                    char bar[ 32 ];
-                    int n = 0;
-                    n += sprintf( bar + n, "%d [", v );
-                    for( int k = 0; k < 10; ++k )
-                        bar[ n++ ] = ( k < v ) ? '#' : '-';
-                    bar[ n++ ] = ']';
-                    bar[ n ] = '\0';
-                    pValue->SetString( v - 1, bar );
+                    char num[ 8 ];
+                    sprintf( num, "%d", v );
+                    pValue->SetString( v - 1, num );
                 }
             }
             m_pMenu->SetSelectionValueCount( sensIndex, 10 );
