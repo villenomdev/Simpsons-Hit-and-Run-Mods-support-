@@ -270,7 +270,7 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenPauseSettings" );
     #if defined(RAD_ANDROID)
     // First Person Sensitivity row: the Tutorial group, relabelled
     // and moved to directly below Radar (Vibration, when present,
-    // shifts one row down). Value is a number 1-13, default 5.
+    // shifts one row down). Value is a number 1-15, default 5.
     {
         const int sensIndex =
             GetGuiMenuIndexFromMenuItem( MENU_ITEM_FIRST_PERSON_SENSITIVITY );
@@ -330,7 +330,7 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenPauseSettings" );
                 int w = 0, h = 0;
                 pValue->GetBoundingBoxSize( w, h );
                 if( w < 260 ) pValue->SetBoundingBoxSize( 260, h );
-                for( int v = 1; v <= 13; ++v )
+                for( int v = 1; v <= 15; ++v )
                 {
                     char num[ 8 ];
                     sprintf( num, "%d", v );
@@ -348,8 +348,8 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenPauseSettings" );
                     pValue->SetPositionOfCenter( ( lx + rx ) / 2, ly );
                 }
             }
-            m_pMenu->SetSelectionValueCount( sensIndex, 13 );
-            // Slider: stop at the ends instead of wrapping 13 -> 1.
+            m_pMenu->SetSelectionValueCount( sensIndex, 15 );
+            // Slider: stop at the ends instead of wrapping 15 -> 1.
             m_pMenu->GetMenuItem( sensIndex )->m_attributes &= ~VALUES_WRAPPED;
             // Shift Vibration one row down so it does not overlap.
             Scrooby::Group* pVibGroup = pPage->GetGroup( "Vibration" );
