@@ -317,7 +317,7 @@ void AndroidConfigurationManager::SetFirstPersonCameraEnabled( bool enabled )
 void AndroidConfigurationManager::SetFirstPersonSensitivity( int sensitivity )
 {
     if( sensitivity < 1 ) sensitivity = 1;
-    if( sensitivity > 13 ) sensitivity = 13;
+    if( sensitivity > 15 ) sensitivity = 15;
     if( m_firstPersonSensitivity == sensitivity ) return;
     m_firstPersonSensitivity = sensitivity;
     m_dirty = true;
@@ -626,7 +626,7 @@ void AndroidConfigurationManager::WriteConfigurationFile()
     fprintf( file, "enable_gamelog=%s\n", m_enableGamelog ? "true" : "false" );
     fprintf( file, "# first_person_camera: true/false (built-in first person camera in the camera cycle, no mod needed)\n" );
     fprintf( file, "first_person_camera=%s\n", m_firstPersonCamera ? "true" : "false" );
-    fprintf( file, "# first_person_sensitivity: 1-13 (first person look speed, 5 = default)\n" );
+    fprintf( file, "# first_person_sensitivity: 1-15 (first person look speed, 5 = default)\n" );
     fprintf( file, "first_person_sensitivity=%d\n", m_firstPersonSensitivity );
     fprintf( file, "# fp_view_<vehicle>: Adjust First Person View eye offset (lateral,height,forward) per vehicle\n" );
     for( size_t i = 0; i < m_fpViewOffsets.size(); ++i )
@@ -782,7 +782,7 @@ void AndroidConfigurationManager::ParseLine( const char* line )
     {
         int sensitivity = atoi( value );
         if( sensitivity < 1 ) sensitivity = 1;
-        if( sensitivity > 13 ) sensitivity = 13;
+        if( sensitivity > 15 ) sensitivity = 15;
         m_firstPersonSensitivity = sensitivity;
     }
     else if( strncmp( key, "fp_view_", 8 ) == 0 && key[ 8 ] != '\0' )
