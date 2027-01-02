@@ -42,7 +42,7 @@
 #include <camera/pccam.h>
 #endif
 
-//#include <camera/firstpersoncam.h>
+#include <camera/firstpersoncam.h>
 
 #include <contexts/gameplay/gameplaycontext.h>
 #include <contexts/contextenum.h>
@@ -292,9 +292,13 @@ void GameplayContext::OnStart( ContextEnum previousContext )
             sc = new RelativeAnimatedCam();
             sc->SetAspect( aspect );
             scc->RegisterSuperCam( sc );
-//            sc = new FirstPersonCam();
-//            sc->SetAspect( aspect );
-//            scc->RegisterSuperCam( sc );
+            // Registered again (round 99): a mod declaring
+            // FirstPersonCameraSupport in Meta.ini puts this camera
+            // in the camera-toggle cycle. Without such a mod it is
+            // never selected, so stock behaviour is unchanged.
+            sc = new FirstPersonCam();
+            sc->SetAspect( aspect );
+            scc->RegisterSuperCam( sc );
 #ifdef RAD_PC
             sc = new PCCam();
             sc->SetAspect( aspect );
