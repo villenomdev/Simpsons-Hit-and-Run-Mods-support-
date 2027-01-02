@@ -76,6 +76,11 @@ const char* PAUSE_SETTINGS_MENU_ITEMS[] =
 #endif
     "IntersectNavSystem",
     "Radar",
+#if defined(RAD_ANDROID)
+    // Reuses the hidden Tutorial group (no free element on this
+    // page) as the First Person Sensitivity row, below Radar.
+    "Tutorial",
+#endif
 #if !defined(RAD_PC) //&& !defined(RAD_ANDROID)
     "Vibration",
 #endif
@@ -253,40 +258,104 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenPauseSettings" );
 #endif
 
     #if defined(RAD_ANDROID)
-    //
-    // Dejamos de dibujar la opción tutorial en este menu
-    //
-    Scrooby::Group* pTutorialGroup = pPage->GetGroup( "Tutorial" );
-
-    if( pTutorialGroup == NULL && pMenuGroup != NULL )
+    // First Person Sensitivity row: the Tutorial group, relabelled
+    // and moved to directly below Radar (Vibration, when present,
+    // shifts one row down). Value is a 1-10 bar, default 5.
     {
-        pTutorialGroup = pMenuGroup->GetGroup( "Tutorial" );
-    }
-
-    if( pTutorialGroup != NULL )
-    {
-        Scrooby::Text* pTutorialText = pTutorialGroup->GetText( "Tutorial" );
-        if( pTutorialText != NULL )
+        const int sensIndex =
+            GetGuiMenuIndexFromMenuItem( MENU_ITEM_FIRST_PERSON_SENSITIVITY );
+        Scrooby::Group* pSensGroup = pPage->GetGroup( "Tutorial" );
+        Scrooby::Group* pRadarGroup = pPage->GetGroup( "Radar" );
+        Scrooby::Group* pNavGroup = pPage->GetGroup( "IntersectNavSystem" );
+        if( sensIndex != -1 && pSensGroup != NULL && pRadarGroup != NULL )
         {
-            pTutorialText->SetVisible( false );
-        }
-
-        Scrooby::Text* pTutorialValue = pTutorialGroup->GetText( "Tutorial_Value" );
-        if( pTutorialValue != NULL )
-        {
-            pTutorialValue->SetVisible( false );
-        }
-
-        Scrooby::Sprite* pTutorialLArrow = pTutorialGroup->GetSprite( "Tutorial_LArrow" );
-        if( pTutorialLArrow != NULL )
-        {
-            pTutorialLArrow->SetVisible( false );
-        }
-
-        Scrooby::Sprite* pTutorialRArrow = pTutorialGroup->GetSprite( "Tutorial_RArrow" );
-        if( pTutorialRArrow != NULL )
-        {
-            pTutorialRArrow->SetVisible( false );
+            Scrooby::Text* pLabel = pSensGroup->GetText( "Tutorial" );
+            Scrooby::Text* pValue = pSensGroup->GetText( "Tutorial_Value" );
+            Scrooby::Sprite* pLArrow = pSensGroup->GetSprite( "Tutorial_LArrow" );
+            Scrooby::Sprite* pRArrow = pSensGroup->GetSprite( "Tutorial_RArrow" );
+            Scrooby::Text* pRadarLabel = pRadarGroup->GetText( "Radar" );
+            Scrooby::Text* pRadarValue = pRadarGroup->GetText( "Radar_Value" );
+            Scrooby::Sprite* pRadarL = pRadarGroup->GetSprite( "Radar_LArrow" );
+            Scrooby::Sprite* pRadarR = pRadarGroup->GetSprite( "Radar_RArrow" );
+            int spacingY = -38;
+            if( pNavGroup != NULL && pRadarLabel != NULL )
+            {
+                Scrooby::Text* pNavLabel = pNavGroup->GetText( "IntersectNavSystem" );
+                if( pNavLabel != NULL )
+                {
+                    int navX = 0, navY = 0, radarX = 0, radarY = 0;
+                    pNavLabel->GetBoundingBoxCenter( navX, navY );
+                    pRadarLabel->GetBoundingBoxCenter( radarX, radarY );
+                    int diff = radarY - navY;
+                    if( diff < -15 && diff > -75 ) spacingY = diff;
+                }
+            }
+            // Move one element to the row below its Radar counterpart.
+            struct RowMover
+            {
+                static void Move( Scrooby::BoundedDrawable* el,
+                                  Scrooby::BoundedDrawable* ref,
+                                  int dy )
+                {
+                    if( el == NULL || ref == NULL ) return;
+                    int refX = 0, refY = 0;
+                    ref->GetBoundingBoxCenter( refX, refY );
+                    el->SetPositionOfCenter( refX, refY + dy );
+                    el->SetVisible( true );
+                }
+            };
+            RowMover::Move( pLabel, pRadarLabel, spacingY );
+            RowMover::Move( pValue, pRadarValue, spacingY );
+            RowMover::Move( pLArrow, pRadarL, spacingY );
+            RowMover::Move( pRArrow, pRadarR, spacingY );
+            if( pLabel != NULL )
+            {
+                int w = 0, h = 0;
+                pLabel->GetBoundingBoxSize( w, h );
+                if( w < 340 ) pLabel->SetBoundingBoxSize( 340, h );
+                pLabel->SetString( 0, "First Person Sensitivity" );
+            }
+            if( pValue != NULL )
+            {
+                int w = 0, h = 0;
+                pValue->GetBoundingBoxSize( w, h );
+                if( w < 260 ) pValue->SetBoundingBoxSize( 260, h );
+                for( int v = 1; v <= 10; ++v )
+                {
+                    char bar[ 32 ];
+                    int n = 0;
+                    n += sprintf( bar + n, "%d [", v );
+                    for( int k = 0; k < 10; ++k )
+                        bar[ n++ ] = ( k < v ) ? '#' : '-';
+                    bar[ n++ ] = ']';
+                    bar[ n ] = '\0';
+                    pValue->SetString( v - 1, bar );
+                }
+            }
+            m_pMenu->SetSelectionValueCount( sensIndex, 10 );
+            // Slider: stop at the ends instead of wrapping 10 -> 1.
+            m_pMenu->GetMenuItem( sensIndex )->m_attributes &= ~VALUES_WRAPPED;
+            // Shift Vibration one row down so it does not overlap.
+            Scrooby::Group* pVibGroup = pPage->GetGroup( "Vibration" );
+            if( pVibGroup != NULL &&
+                GetGuiMenuIndexFromMenuItem( MENU_ITEM_VIBRATION ) != -1 )
+            {
+                const char* vibNames[ 4 ] =
+                    { "Vibration", "Vibration_Value",
+                      "Vibration_LArrow", "Vibration_RArrow" };
+                for( int k = 0; k < 4; ++k )
+                {
+                    Scrooby::BoundedDrawable* el = ( k < 2 )
+                        ? (Scrooby::BoundedDrawable*)pVibGroup->GetText( vibNames[ k ] )
+                        : (Scrooby::BoundedDrawable*)pVibGroup->GetSprite( vibNames[ k ] );
+                    if( el != NULL )
+                    {
+                        int cx = 0, cy = 0;
+                        el->GetBoundingBoxCenter( cx, cy );
+                        el->SetPositionOfCenter( cx, cy + spacingY );
+                    }
+                }
+            }
         }
     }
 #endif
@@ -406,6 +475,17 @@ void CGuiScreenPauseSettings::HandleMessage
                 const int logicalMenuItem = static_cast<int>( param1 );
             #endif
 
+            #if defined(RAD_ANDROID)
+                if( logicalMenuItem == MENU_ITEM_FIRST_PERSON_SENSITIVITY )
+                {
+                    GetAndroidConfigurationManager()->SetFirstPersonSensitivity
+                    (
+                        static_cast<int>( param2 ) + 1
+                    );
+                    GetAndroidConfigurationManager()->SaveIfDirty();
+                }
+                else
+            #endif
                 if( logicalMenuItem == MENU_ITEM_CAMERA )
                 {
                     // set new super cam
@@ -649,6 +729,22 @@ void CGuiScreenPauseSettings::InitIntro()
     );
 #endif
 
+#if defined(RAD_ANDROID)
+    {
+        const int sensMenuIndex =
+            GetGuiMenuIndexFromMenuItem( MENU_ITEM_FIRST_PERSON_SENSITIVITY );
+
+        if( sensMenuIndex != -1 )
+        {
+            m_pMenu->SetSelectionValue
+            (
+                sensMenuIndex,
+                GetAndroidConfigurationManager()->GetFirstPersonSensitivity() - 1
+            );
+        }
+    }
+#endif
+
 #if !defined(RAD_PC)
 
 #if defined(RAD_ANDROID)
@@ -867,6 +963,18 @@ void CGuiScreenPauseSettings::InitOutro()
 #endif
 
 #if defined(RAD_ANDROID)
+    {
+        const int sensMenuIndex =
+            GetGuiMenuIndexFromMenuItem( MENU_ITEM_FIRST_PERSON_SENSITIVITY );
+
+        if( sensMenuIndex != -1 )
+        {
+            GetAndroidConfigurationManager()->SetFirstPersonSensitivity
+            (
+                m_pMenu->GetSelectionValue( sensMenuIndex ) + 1
+            );
+        }
+    }
     GetAndroidConfigurationManager()->SaveIfDirty();
 #endif
 
@@ -1085,7 +1193,8 @@ bool CGuiScreenPauseSettings::AddPauseSettingsMenuItemIfAvailable
 bool CGuiScreenPauseSettings::IsAndroidOptionalMenuItem( int logicalMenuItem ) const
 {
     return logicalMenuItem == MENU_ITEM_INVERT_CAM_CONTROL ||
-           logicalMenuItem == MENU_ITEM_VIBRATION;
+           logicalMenuItem == MENU_ITEM_VIBRATION ||
+           logicalMenuItem == MENU_ITEM_FIRST_PERSON_SENSITIVITY;
 }
 
 bool CGuiScreenPauseSettings::HasMenuItem( int logicalMenuItem ) const

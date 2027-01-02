@@ -68,6 +68,9 @@ private:
     #endif
         MENU_ITEM_INTERSECT_NAV_SYSTEM,
         MENU_ITEM_RADAR,
+    #if defined(RAD_ANDROID)
+        MENU_ITEM_FIRST_PERSON_SENSITIVITY,
+    #endif
     #if !defined(RAD_PC) //&& !defined(RAD_ANDROID) // temporalmente desactivado la opcion del menu vibracion en android
         MENU_ITEM_VIBRATION,
     #endif
