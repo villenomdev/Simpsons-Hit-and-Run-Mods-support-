@@ -93,9 +93,7 @@ class SoundCluster : public Sound::IDaSoundDynaLoadCompletionCallback,
         //
         SoundFileHandler* m_loadCompleteCallbackObj;
 
-#ifdef RAD_DEBUG
         int m_clusterIndex;
-#endif
 };
 
 

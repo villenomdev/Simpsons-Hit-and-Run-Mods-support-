@@ -24,6 +24,7 @@
 #include <sound/soundrenderer/soundresourcemanager.h>
 
 #include <loading/soundfilehandler.h>
+#include <debug/gamelog.h>
 #include <memory/srrmemory.h>
 
 
@@ -67,9 +68,7 @@ SoundCluster::SoundCluster( int clusterIndex,
         m_soundList[i] = NULL_SOUND_KEY;
     }
 
-#ifdef RAD_DEBUG
     m_clusterIndex = clusterIndex;
-#endif
 }
 
 //==============================================================================
@@ -133,6 +132,10 @@ void SoundCluster::LoadSounds( SoundFileHandler* callbackObj /* = NULL  */ )
         }
     }
 
+    GameLog_Recordf( "Sound",
+        "[Sound] cluster load cluster=%d captured=%d pendingSwaps=%u",
+        m_clusterIndex, capturedCount,
+        Sound::daSoundRenderingManagerGet()->GetDynaLoadManager()->GetNumPendingSwaps() );
     if( capturedCount == 0 && Sound::daSoundRenderingManagerGet()->GetDynaLoadManager()->GetNumPendingSwaps() == 0 )
     {
         m_isLoaded = true;
@@ -278,6 +281,10 @@ bool SoundCluster::ContainsResource( Sound::daResourceKey resourceKey )
 //=============================================================================
 void SoundCluster::OnDynaLoadOperationsComplete( void* pUserData )
 {
+    GameLog_Recordf( "Sound",
+        "[Sound] cluster loaded cluster=%d pendingSwaps=%u",
+        m_clusterIndex,
+        Sound::daSoundRenderingManagerGet()->GetDynaLoadManager()->GetNumPendingSwaps() );
     m_isLoaded = true;
     if( m_loadCompleteCallbackObj != NULL )
     {
