@@ -94,6 +94,13 @@ private:
     float mPitch;        // radians, positive = up
     float mIdleSeconds;  // time without look input (car look return)
     bool mHidCharacter;
+    // On foot the view direction is kept absolute in the world: the
+    // character turns toward the camera-relative move direction, so
+    // a yaw relative to the character heading feeds back into itself
+    // and spins. Tracking the heading angle lets Update compensate.
+    float mLastHeadingAngle;
+    bool mHeadingTracked;
+    bool mWasInCar;
 
     //Prevent wasteful constructor creation.
     FirstPersonCam( const FirstPersonCam& firstpersoncam );

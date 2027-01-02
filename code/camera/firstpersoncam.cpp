@@ -83,7 +83,10 @@ FirstPersonCam::FirstPersonCam() :
     mYaw( 0.0f ),
     mPitch( 0.0f ),
     mIdleSeconds( 0.0f ),
-    mHidCharacter( false )
+    mHidCharacter( false ),
+    mLastHeadingAngle( 0.0f ),
+    mHeadingTracked( false ),
+    mWasInCar( false )
 {
     mTargetPositionOffset.Set( 0.0f, 0.0f, 0.0f );
 }
@@ -122,6 +125,8 @@ void FirstPersonCam::OnInit()
     mYaw = 0.0f;
     mPitch = 0.0f;
     mIdleSeconds = 0.0f;
+    mHeadingTracked = false;
+    mWasInCar = false;
     GameLog_Recordf( "Camera", "FirstPersonCam active (mod-declared)" );
 }
 
@@ -188,6 +193,7 @@ void FirstPersonCam::Update( unsigned int milliseconds )
         mYaw = 0.0f;
         mPitch = 0.0f;
         mIdleSeconds = 0.0f;
+        mHeadingTracked = false;
         SetFlag( (Flag)FIRST_TIME, false );
         SetFlag( (Flag)CUT, false );
     }
@@ -198,14 +204,57 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     float dt = milliseconds / 1000.0f;
     if ( dt > 0.1f ) dt = 0.1f;
 
+    // On foot, keep the view direction absolute in the world. Move
+    // direction is camera-relative and the character turns toward
+    // it; with yaw relative to the character heading that rotation
+    // feeds back into the view and spins in place. Compensate the
+    // heading change so only look input turns the view. In a car
+    // the view stays relative to the vehicle, as before.
+    if ( inCar != mWasInCar )
+    {
+        mWasInCar = inCar;
+        mHeadingTracked = false;
+        if ( inCar )
+        {
+            mYaw = 0.0f;
+            mPitch = 0.0f;
+        }
+    }
+    if ( !inCar )
+    {
+        rmt::Vector headingNow;
+        mTarget->GetHeading( &headingNow );
+        float headingAngle = rmt::ATan2( headingNow.x, headingNow.z );
+        if ( mHeadingTracked )
+        {
+            float delta = headingAngle - mLastHeadingAngle;
+            while ( delta > rmt::PI ) delta -= 2.0f * rmt::PI;
+            while ( delta < -rmt::PI ) delta += 2.0f * rmt::PI;
+            mYaw += delta;
+            while ( mYaw > rmt::PI ) mYaw -= 2.0f * rmt::PI;
+            while ( mYaw < -rmt::PI ) mYaw += 2.0f * rmt::PI;
+        }
+        mLastHeadingAngle = headingAngle;
+        mHeadingTracked = true;
+    }
+
     // Accumulated look: right stick and touch drag both arrive as
     // stickX/stickY through SuperCamController.
     float stickX = mController ? mController->GetAxisValue( SuperCamController::stickX ) : 0.0f;
     float stickY = mController ? mController->GetAxisValue( SuperCamController::stickY ) : 0.0f;
+    // Deadzone with rescale, first person only: a resting or lightly
+    // touched stick must not keep turning the view.
+    const float DEADZONE = 0.18f;
+    if ( rmt::Fabs( stickX ) < DEADZONE ) stickX = 0.0f;
+    else stickX = ( stickX > 0.0f ? 1.0f : -1.0f ) *
+                  ( rmt::Fabs( stickX ) - DEADZONE ) / ( 1.0f - DEADZONE );
+    if ( rmt::Fabs( stickY ) < DEADZONE ) stickY = 0.0f;
+    else stickY = ( stickY > 0.0f ? 1.0f : -1.0f ) *
+                  ( rmt::Fabs( stickY ) - DEADZONE ) / ( 1.0f - DEADZONE );
     // Reduced look sensitivity, first person only (outside FP the
     // normal camera sensitivity is untouched). Quadratic response
     // keeps small stick movements fine.
-    const float LOOK_SPEED = rmt::DegToRadian( 85.0f ); // per second at full deflection
+    const float LOOK_SPEED = rmt::DegToRadian( 50.0f ); // per second at full deflection
     const float MAX_PITCH = rmt::DegToRadian( inCar ? 45.0f : 80.0f );
     const float MAX_YAW_CAR = rmt::DegToRadian( 150.0f );
 
@@ -325,7 +374,12 @@ void FirstPersonCam::Update( unsigned int milliseconds )
 //=============================================================================
 void FirstPersonCam::UpdateForPhysics( unsigned int milliseconds )
 {
-    if ( mNumCollisions )
+    // In a vehicle the eye is rigidly seated: the camera collision
+    // sphere sits inside the vehicle's own collision volume, and
+    // the fix offsets pushed the eye down through the floor in
+    // large vehicles (fire truck: view under the map, inverted).
+    // Like BumperCam, ignore collision offsets in a car.
+    if ( mNumCollisions && mTarget && !mTarget->IsCar() )
     {
         rmt::Vector offset( 0.0f, 0.0f, 0.0f );
 
@@ -335,9 +389,14 @@ void FirstPersonCam::UpdateForPhysics( unsigned int milliseconds )
             offset += mCollisionOffset[ i ];
         }
 
-        //offset.x /= mNumCollisions;
-        //offset.y /= mNumCollisions;
-        //offset.z /= mNumCollisions;
+        // The eye is at the head: never push it down, and never
+        // farther than a head-sized correction.
+        if ( offset.y < 0.0f ) offset.y = 0.0f;
+        float mag = offset.Magnitude();
+        if ( mag > 0.5f )
+        {
+            offset.Scale( 0.5f / mag );
+        }
 
         rmt::Vector camPos;
         GetPosition( &camPos );
@@ -351,11 +410,10 @@ void FirstPersonCam::UpdateForPhysics( unsigned int milliseconds )
         SetCameraValues( 0, camPos, camTarg );
     }
 
-    if ( mTarget && mTarget->IsUnstable() )
-    {
-        int controllerID = GetInputManager()->GetControllerIDforPlayer( GetPlayerID() );
-        GetSuperCamManager()->GetSCC( 0 )->ToggleFirstPerson( controllerID );
-    }
+    // No forced exit when the target is unstable: tipping past
+    // 30 degrees or going airborne (big jumps, breaking through
+    // glass) used to toggle first person off mid-drive. The
+    // player leaves first person with the camera button only.
 }
 
 //=============================================================================
