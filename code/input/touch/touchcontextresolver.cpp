@@ -8,6 +8,7 @@
 #include <mission/mission.h>
 #include <mission/missionstage.h>
 #include <mission/objectives/missionobjective.h>
+#include <camera/firstpersoncam.h>
 
 // includes para contextos del minijuego
 #include <gameflow/gameflow.h>
@@ -232,6 +233,16 @@ void TouchContextResolver::UpdateFromGameState
      */
     if ( inputGameState == Input::ACTIVE_ANIM_CAM )
     {
+        // Adjust First Person View freezes input with ANIM_CAM,
+        // but a touch-only player still needs the virtual sticks
+        // and buttons: character profile gives left stick
+        // (lateral/height), camera drag (forward/back), camera
+        // button (reset) and jump/A button (exit+save).
+        if ( FirstPersonCam::IsAdjustingView() )
+        {
+            SetCharacterContext();
+            return;
+        }
         SetHiddenContext();
         return;
     }
