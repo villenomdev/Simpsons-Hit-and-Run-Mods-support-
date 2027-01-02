@@ -43,6 +43,12 @@ public:
     void  SetMatrix(unsigned paramName, const pddiMatrix& v) {shader->SetMatrix(paramName, v);}
 
     bool mTranslucent;
+    // Round 106: authored as vehicle glass (shader or base texture
+    // name contains glass/window/windshield/windsheild), marked at
+    // load time while the name string still exists. Release builds
+    // strip entity names (GetName() == "NO_NAME_TEXT"), so matching
+    // by name at draw time found zero glass shaders on every car.
+    bool mVehicleGlass;
 protected:
     ~tShader();
     pddiShader* shader;

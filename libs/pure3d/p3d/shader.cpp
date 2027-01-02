@@ -46,14 +46,14 @@ static bool AcceptUsableTexture(IRefCount* obj, void*)
     return tex && tex->GetTexture() != NULL;
 }
 
-tShader::tShader() : mTranslucent(false), nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
+tShader::tShader() : mTranslucent(false), mVehicleGlass(false), nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
 {
     shader = p3d::device->NewShader("simple");
     shader->AddRef();
 }
 
 tShader::tShader(const char* shaderName, char* definition)
-    : mTranslucent(false), nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
+    : mTranslucent(false), mVehicleGlass(false), nPendingTextures(0), pendingRetryCounter(0), nVideoTextures(0)
 {
     shader = p3d::device->NewShader(shaderName, definition);
     shader->AddRef();
@@ -161,6 +161,24 @@ static void DrawInventory(int index = -1)
     }
 }
 
+// Round 106: glass detection at load time, the only moment the
+// authored shader/texture names exist as strings in release.
+static bool IsVehicleGlassName(const char* name)
+{
+    if(!name) return false;
+    char lower[256];
+    int i = 0;
+    for(; name[i] && i < 255; ++i)
+    {
+        char c = name[i];
+        lower[i] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+    }
+    lower[i] = '\0';
+    return strstr(lower, "glass") || strstr(lower, "window") ||
+           strstr(lower, "windshield") || strstr(lower, "windscreen") ||
+           strstr(lower, "windsheild");
+}
+
 tEntity* tShaderLoader::LoadObject(tChunkFile* f, tEntityStore* store)
 {
     char name[128];
@@ -229,6 +247,7 @@ tEntity* tShaderLoader::LoadObject(tChunkFile* f, tEntityStore* store)
 
 
     bool     HasTranslucency = (f->GetLong() != 0);
+    bool     glassTexture = false; // round 106
     unsigned VertexNeeds = f->GetLong();
     unsigned VertexMask = f->GetLong();
 
@@ -269,6 +288,7 @@ tEntity* tShaderLoader::LoadObject(tChunkFile* f, tEntityStore* store)
 
                     unsigned param = f->GetInt();
                     f->GetPString(texName);
+                    if(IsVehicleGlassName(texName)) glassTexture = true;
 
                     // Round 44: VideoTextureSupport. Open the Bink
                     // file as an animated texture; on any failure
@@ -433,6 +453,7 @@ tEntity* tShaderLoader::LoadObject(tChunkFile* f, tEntityStore* store)
         shader->SetFloat( PDDI_SP_MIPMAP_SHARPNESS, 0.0f );
     }
     shader->mTranslucent = HasTranslucency;
+    shader->mVehicleGlass = glassTexture || IsVehicleGlassName(name);
     shader->SetName(name);
     return shader;
 }
