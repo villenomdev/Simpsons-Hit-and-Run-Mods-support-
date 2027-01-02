@@ -447,8 +447,8 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     // Reduced look sensitivity, first person only (outside FP the
     // normal camera sensitivity is untouched). Quadratic response
     // keeps small stick movements fine.
-    // Pause > Options > Settings > First Person Sensitivity (1-13,
-    // default 5): 30..150 degrees/s in 10-degree steps, FP only.
+    // Pause > Options > Settings > First Person Sensitivity (1-15,
+    // default 5): 30..170 degrees/s in 10-degree steps, FP only.
     const float LOOK_SPEED = rmt::DegToRadian(
         20.0f + 10.0f * (float)GetAndroidConfigurationManager()->GetFirstPersonSensitivity() );
     const float MAX_PITCH = rmt::DegToRadian( inCar ? 45.0f : 80.0f );
