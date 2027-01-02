@@ -3,6 +3,7 @@
 #include <debug/gamelog.h>
 #include <mod_manager.hpp>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(RAD_ANDROID)
@@ -82,6 +83,7 @@ void AndroidConfigurationManager::SetDefaults()
     m_safeFrontend = false;
     m_enableGamelog = true;
     m_firstPersonCamera = false;
+    m_firstPersonSensitivity = 5;
     strncpy( m_modsPath, "/storage/emulated/0/Simpsons Hit and Run/mods", sizeof( m_modsPath ) );
     m_modsPath[ sizeof( m_modsPath ) - 1 ] = '\0';
     m_activeMod[ 0 ] = '\0';
@@ -250,6 +252,11 @@ bool AndroidConfigurationManager::IsFirstPersonCameraEnabled() const
     return m_firstPersonCamera;
 }
 
+int AndroidConfigurationManager::GetFirstPersonSensitivity() const
+{
+    return m_firstPersonSensitivity;
+}
+
 const char* AndroidConfigurationManager::GetModsPath() const
 {
     return m_modsPath;
@@ -303,6 +310,15 @@ void AndroidConfigurationManager::SetFirstPersonCameraEnabled( bool enabled )
 {
     if( m_firstPersonCamera == enabled ) return;
     m_firstPersonCamera = enabled;
+    m_dirty = true;
+}
+
+void AndroidConfigurationManager::SetFirstPersonSensitivity( int sensitivity )
+{
+    if( sensitivity < 1 ) sensitivity = 1;
+    if( sensitivity > 10 ) sensitivity = 10;
+    if( m_firstPersonSensitivity == sensitivity ) return;
+    m_firstPersonSensitivity = sensitivity;
     m_dirty = true;
 }
 
@@ -525,6 +541,8 @@ void AndroidConfigurationManager::WriteConfigurationFile()
     fprintf( file, "enable_gamelog=%s\n", m_enableGamelog ? "true" : "false" );
     fprintf( file, "# first_person_camera: true/false (built-in first person camera in the camera cycle, no mod needed)\n" );
     fprintf( file, "first_person_camera=%s\n", m_firstPersonCamera ? "true" : "false" );
+    fprintf( file, "# first_person_sensitivity: 1-10 (first person look speed, 5 = default)\n" );
+    fprintf( file, "first_person_sensitivity=%d\n", m_firstPersonSensitivity );
 
     fclose( file );
 }
@@ -665,6 +683,13 @@ void AndroidConfigurationManager::ParseLine( const char* line )
     else if( strcmp( key, "first_person_camera" ) == 0 )
     {
         m_firstPersonCamera = this->ParseBool( value, m_firstPersonCamera );
+    }
+    else if( strcmp( key, "first_person_sensitivity" ) == 0 )
+    {
+        int sensitivity = atoi( value );
+        if( sensitivity < 1 ) sensitivity = 1;
+        if( sensitivity > 10 ) sensitivity = 10;
+        m_firstPersonSensitivity = sensitivity;
     }
 }
 
