@@ -128,7 +128,11 @@ void FirstPersonCam::OnInit()
     mIdleSeconds = 0.0f;
     mHeadingTracked = false;
     mWasInCar = false;
-    GameLog_Recordf( "Camera", "FirstPersonCam active (mod-declared)" );
+    GameLog_Recordf( "Camera",
+        "FirstPersonCam active sensitivity=%d lookDegPerSec=%.0f",
+        GetAndroidConfigurationManager()->GetFirstPersonSensitivity(),
+        20.0f + 10.0f * (float)GetAndroidConfigurationManager()
+            ->GetFirstPersonSensitivity() );
 }
 
 //=============================================================================
@@ -213,6 +217,16 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     // the view stays relative to the vehicle, as before.
     if ( inCar != mWasInCar )
     {
+        GameLog_Recordf( "Camera",
+            "FP transition inCar=%d declared=%d sensitivity=%d eyeOffset=(%.2f,%.2f,%.2f) cfgEyeOffset=%.2f cfgEyeAhead=%.2f cfgFov=%.0f cfgCarFov=%.0f",
+            inCar ? 1 : 0, declared ? 1 : 0,
+            GetAndroidConfigurationManager()->GetFirstPersonSensitivity(),
+            mTargetPositionOffset.x, mTargetPositionOffset.y,
+            mTargetPositionOffset.z,
+            declared ? cfg.eyeOffset : 0.0f,
+            declared ? cfg.eyeAhead : 0.0f,
+            declared ? cfg.fovDegrees : 0.0f,
+            declared ? cfg.carFovDegrees : 0.0f );
         mWasInCar = inCar;
         mHeadingTracked = false;
         if ( inCar )
