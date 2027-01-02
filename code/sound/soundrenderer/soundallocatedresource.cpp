@@ -25,6 +25,7 @@
 #include <sound/soundrenderer/soundrenderingmanager.h>
 #include <sound/soundrenderer/soundresourcemanager.h>
 #include <sound/soundrenderer/soundallocatedresource.h>
+#include <debug/gamelog.h>
 #include <sound/soundrenderer/idasoundresource.h>
 #include <sound/soundrenderer/idasoundtuner.h>
 #include <sound/soundrenderer/soundnucleus.hpp>
@@ -415,6 +416,31 @@ unsigned int daSoundAllocatedResource::ChooseNextInstance( void )
 // Returns:     Returns a pointer to the file instance
 //
 //-----------------------------------------------------------------------------
+
+void daSoundAllocatedResource::EnsureFileLoading( unsigned int index )
+{
+    if( index >= GetResource( )->GetNumFiles( ) )
+    {
+        return;
+    }
+    daSoundFileInstance* pInstance = m_pFileInstance[ index ];
+    daSoundDynaLoadRegion* pRegion = m_pDynaLoadRegion[ index ];
+    if( pInstance == NULL || pRegion == NULL )
+    {
+        return;
+    }
+    if( pInstance->GetState( ) == daSoundFileInstance::UnLoaded &&
+        !pRegion->IsObjectQueuedOrLoaded( pInstance ) )
+    {
+        char fileName[ 128 ];
+        fileName[ 0 ] = '\0';
+        pInstance->GetFileName( fileName, sizeof( fileName ) );
+        GameLog_Recordf( "Sound",
+            "[Sound] clip re-queued after dropped swap file='%s'",
+            fileName );
+        pRegion->SwapInObject( 0, pInstance );
+    }
+}
 
 daSoundFileInstance* daSoundAllocatedResource::GetFileInstance
 (

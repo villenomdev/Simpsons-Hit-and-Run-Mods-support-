@@ -716,6 +716,7 @@ void daSoundClipStreamPlayer::Capture(
 
     rAssert( m_Type == m_pResource->GetType( ) );
     
+    m_pAllocatedResource->EnsureFileLoading( m_AllocResInstanceID );
     daSoundFileInstance* pFileInstance = m_pAllocatedResource->GetFileInstance( m_AllocResInstanceID );
     rAssert( pFileInstance != NULL );
     

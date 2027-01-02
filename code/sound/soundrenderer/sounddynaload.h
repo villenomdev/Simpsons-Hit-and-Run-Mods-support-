@@ -80,6 +80,11 @@ public:
     // Track if there are any pending swaps registered.
     static unsigned int GetNumPendingSwaps( void );
     static void ResetPendingSwaps( void );
+    // Round 112: identity of the in-flight swap (progress proof)
+    // and recovery that cancels only that swap, keeping the queue.
+    static void* GetActiveSwapObject( void );
+    static bool RecoverStuckActiveSwap( void );
+    bool IsObjectQueuedOrLoaded( daSoundFileInstance* pObject );
 
     //
     // daSoundDynaLoadRegion

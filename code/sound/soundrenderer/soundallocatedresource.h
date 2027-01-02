@@ -117,6 +117,9 @@ public:
     unsigned int ChooseNextInstance( void );
 
     daSoundFileInstance* GetFileInstance( unsigned int index );
+    // Round 112: re-queue a file that ended up UnLoaded while
+    // its resource is captured (dropped/stuck swap self-heal).
+    void EnsureFileLoading( unsigned int index );
 
 protected:
     void ApplyResourceSettings_Internal( unsigned int index );

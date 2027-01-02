@@ -23,6 +23,7 @@
 
 #include <sound/soundrenderer/sounddynaload.h>
 #include <sound/soundrenderer/soundallocatedresource.h>
+#include <debug/gamelog.h>
 
 //=============================================================================
 // Static Variables (outside namespace)
@@ -603,6 +604,59 @@ void daSoundDynaLoadRegion::ResetPendingSwaps( void )
     s_GlobalPendingSwapCount = 0;
 }
 
+void* daSoundDynaLoadRegion::GetActiveSwapObject( void )
+{
+    if( s_pActiveRegion == NULL )
+    {
+        return NULL;
+    }
+    return s_pActiveRegion->GetSlotObject( s_ActiveSlot );
+}
+
+bool daSoundDynaLoadRegion::RecoverStuckActiveSwap( void )
+{
+    // Round 112: cancel only the swap that stopped making progress.
+    // The old watchdog dropped every pending swap, so a whole
+    // cluster (permanent car/collision clips) stayed UnLoaded
+    // forever while the cluster reported itself loaded.
+    if( s_pActiveRegion == NULL )
+    {
+        return false;
+    }
+    daSoundDynaLoadRegion* pRegion = s_pActiveRegion;
+    daSoundFileInstance* pObject = pRegion->GetSlotObject( s_ActiveSlot );
+    char fileName[ 128 ];
+    fileName[ 0 ] = '\0';
+    if( pObject != NULL )
+    {
+        pObject->GetFileName( fileName, sizeof( fileName ) );
+        if( pObject->GetState( ) == daSoundFileInstance::Loading ||
+            pObject->GetState( ) == daSoundFileInstance::Loaded )
+        {
+            pObject->UnLoad( );
+        }
+        pRegion->SetSlotObject( s_ActiveSlot, NULL );
+    }
+    pRegion->ClearActiveSwap( );
+    GameLog_Recordf( "Sound",
+        "[Sound] dynaload recovered stuck swap file='%s' pendingKept=%u",
+        fileName, s_GlobalPendingSwapCount );
+    return true;
+}
+
+bool daSoundDynaLoadRegion::IsObjectQueuedOrLoaded( daSoundFileInstance* pObject )
+{
+    for( unsigned int i = 0; i < m_NumSlots; i++ )
+    {
+        if( GetSlotObject( i ) == pObject ||
+            GetPendingSwapObject( i ) == pObject )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 //=============================================================================
 // Function:    daSoundDynaLoadRegion::GetPendingSwapObject
 //=============================================================================
@@ -801,50 +855,53 @@ void daSoundDynaLoadManager::ServiceOncePerFrame( void )
         pDynaLoadRegion = pDynaLoadRegion->GetLinkedClassNext( );
     }
 
-    // Call any completion callbacks
-    static unsigned int s_pendingSwapWatchdog = 0;
-    if ( m_pCompletionCallback != NULL )
+    // Round 112: clip loading is serialized through one active
+    // swap, so a cluster of ~90 short clips legitimately takes
+    // longer than the old fixed 120-frame watchdog, which then
+    // dropped every pending swap and silenced the whole cluster
+    // (1235 clip cue failures in Allyson's Cops gamelog).
+    // Watch progress instead: pending count dropping or the
+    // active swap changing resets the timer. Only a swap with
+    // no progress for ~5 s is cancelled, queue kept intact.
+    static unsigned int s_lastPending = 0;
+    static void* s_lastActive = NULL;
+    static unsigned int s_noProgressFrames = 0;
+    unsigned int pending = daSoundDynaLoadRegion::GetNumPendingSwaps( );
+    void* active = daSoundDynaLoadRegion::GetActiveSwapObject( );
+    if( pending == 0 && active == NULL )
     {
-        if ( daSoundDynaLoadRegion::GetNumPendingSwaps( ) == 0 )
+        s_noProgressFrames = 0;
+    }
+    else if( pending < s_lastPending || active != s_lastActive )
+    {
+        s_noProgressFrames = 0;
+    }
+    else if( ++s_noProgressFrames > 300 )
+    {
+        s_noProgressFrames = 0;
+        if( !daSoundDynaLoadRegion::RecoverStuckActiveSwap( ) &&
+            pending > 0 )
         {
-            s_pendingSwapWatchdog = 0;
-            callback = m_pCompletionCallback;
-            m_pCompletionCallback = NULL;
-            m_pCompletionUserData = NULL;
-
-            callback->OnDynaLoadOperationsComplete
-            (
-                m_pCompletionUserData
-            );
-
-            callback->Release();
-        }
-        else
-        {
-            s_pendingSwapWatchdog++;
-            if ( s_pendingSwapWatchdog > 120 ) // ~2 seconds at 60 FPS
-            {
-                rReleasePrintf("daSoundDynaLoadManager: Pending swaps timed out (%u remaining)! Resetting pending swaps and forcing completion callback.\n",
-                               daSoundDynaLoadRegion::GetNumPendingSwaps());
-                s_pendingSwapWatchdog = 0;
-                daSoundDynaLoadRegion::ResetPendingSwaps( );
-
-                callback = m_pCompletionCallback;
-                m_pCompletionCallback = NULL;
-                m_pCompletionUserData = NULL;
-
-                callback->OnDynaLoadOperationsComplete
-                (
-                    m_pCompletionUserData
-                );
-
-                callback->Release();
-            }
+            // Pending swaps but nothing active and nothing moving:
+            // log it; the next frames re-drive PerformSwap through
+            // each region's ServiceOncePerFrame above.
+            GameLog_Recordf( "Sound",
+                "[Sound] dynaload pending with no active swap pending=%u",
+                pending );
         }
     }
-    else
+    s_lastPending = pending;
+    s_lastActive = active;
+
+    // Call any completion callbacks
+    if ( m_pCompletionCallback != NULL &&
+         daSoundDynaLoadRegion::GetNumPendingSwaps( ) == 0 )
     {
-        s_pendingSwapWatchdog = 0;
+        callback = m_pCompletionCallback;
+        m_pCompletionCallback = NULL;
+        m_pCompletionUserData = NULL;
+        callback->OnDynaLoadOperationsComplete( m_pCompletionUserData );
+        callback->Release();
     }
 }
 
