@@ -4242,13 +4242,38 @@ void Vehicle::GetFirstPersonPosition( rmt::Vector* position )
         GetHeading( &heading );
         heading.Scale( -0.22f );
         head.Add( heading );
-        position->Sub( head, vehiclePos );
-        return;
+        rmt::Vector offset;
+        offset.Sub( head, vehiclePos );
+        // Validate against the vehicle extents: a stale or
+        // unseated driver pose must not put the eye under the map
+        // or outside the vehicle. Fall back to the driver seat.
+        float horiz = rmt::Sqrt( offset.x * offset.x + offset.z * offset.z );
+        float maxHoriz = rmt::Sqrt( mExtents.x * mExtents.x +
+                                    mExtents.z * mExtents.z ) + 1.0f;
+        static bool sLoggedFallback = false;
+        if ( offset.y > -0.5f && offset.y < mExtents.y + 1.5f &&
+             horiz < maxHoriz )
+        {
+            sLoggedFallback = false;
+            *position = offset;
+            return;
+        }
+        if ( !sLoggedFallback )
+        {
+            sLoggedFallback = true;
+            GameLog_Recordf( "Camera",
+                "FP eye fallback to driver seat: headOffset=(%.2f,%.2f,%.2f) extents=(%.2f,%.2f,%.2f)",
+                offset.x, offset.y, offset.z,
+                mExtents.x, mExtents.y, mExtents.z );
+        }
     }
-    rmt::Vector heading;
-    GetHeading( &heading );
-    heading.Scale( -0.3f );
-    position->Set( heading.x, 0.72f, heading.z );
+    // Driver seat joint in vehicle space, eye height above it,
+    // pulled back a little, transformed to world offset.
+    rmt::Vector seat = mDriverLocation;
+    seat.y += 0.55f;
+    seat.z -= 0.22f;
+    seat.Transform( mTransform );
+    position->Sub( seat, vehiclePos );
 }
 //=============================================================================
 // Vehicle::PreReactToCollision
