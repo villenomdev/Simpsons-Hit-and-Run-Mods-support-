@@ -4232,14 +4232,23 @@ void Vehicle::GetFirstPersonPosition( rmt::Vector* position )
     {
         poser::Pose* pose = mpDriver->GetPuppet()->GetPose();
         rmt::Vector head = pose->GetJoint( 17 )->GetWorldMatrix().Row( 3 );
-        head.y += 0.05f;
+        // Eye at seated head height, not on top of it: the head
+        // joint sits high (hair/hat), which put the camera in the
+        // roof. Lower to eye level and pull back a little so the
+        // dashboard, wheel, hood and windshield frame frame the
+        // view like a driver's seat.
+        head.y -= 0.32f;
+        rmt::Vector heading;
+        GetHeading( &heading );
+        heading.Scale( -0.22f );
+        head.Add( heading );
         position->Sub( head, vehiclePos );
         return;
     }
     rmt::Vector heading;
     GetHeading( &heading );
     heading.Scale( -0.3f );
-    position->Set( heading.x, 0.95f, heading.z );
+    position->Set( heading.x, 0.72f, heading.z );
 }
 //=============================================================================
 // Vehicle::PreReactToCollision

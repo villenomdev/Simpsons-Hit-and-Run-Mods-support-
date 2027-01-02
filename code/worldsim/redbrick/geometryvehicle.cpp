@@ -47,74 +47,9 @@
 #include <debug/debuginfo.h>
 #include <worldsim/redbrick/trafficbodydrawable.h>
 #include <worldsim/coins/sparkle.h>
-#include <data/config/androidconfigurationmanager.h>
-#include <string.h>
-#include <ctype.h>
 
 //#define SHADOW_EDITTING
 
-
-// ---------------------------------------------------------------------
-// Built-in procedural car interior (port's own geometry, generated at
-// draw time from the car's driver/passenger seat joints; no mod assets)
-// plus a general clear-windows rule for glass-named shaders.
-// Toggled by Options > First Person / Interiors (car_interiors config).
-// ---------------------------------------------------------------------
-namespace
-{
-struct ClearGlassCallback : public tDrawable::ShaderCallback
-{
-    bool clear;
-    explicit ClearGlassCallback( bool c ) : clear( c ) {}
-    virtual tShader* Process( tShader* shader )
-    {
-        if( shader == NULL ) return shader;
-        const char* name = shader->GetName();
-        if( name == NULL ) return shader;
-        char lower[128];
-        int i = 0;
-        for( ; name[i] && i < 127; ++i ) lower[i] = (char)tolower( (unsigned char)name[i] );
-        lower[i] = '\0';
-        if( strstr( lower, "glass" ) || strstr( lower, "window" ) ||
-            strstr( lower, "windshield" ) || strstr( lower, "windscreen" ) )
-        {
-            if( clear )
-            {
-                shader->SetInt( PDDI_SP_BLENDMODE, PDDI_BLEND_ALPHA );
-                shader->SetColour( PDDI_SP_DIFFUSE, pddiColour( 180, 210, 225, 70 ) );
-            }
-            else
-            {
-                shader->SetInt( PDDI_SP_BLENDMODE, PDDI_BLEND_NONE );
-                shader->SetColour( PDDI_SP_DIFFUSE, pddiColour( 255, 255, 255, 255 ) );
-            }
-        }
-        return shader;
-    }
-};
-
-void InteriorBox( pddiPrimStream* stream, float cx, float cy, float cz,
-                  float sx, float sy, float sz, pddiColour colour )
-{
-    const float x0 = cx - sx * 0.5f, x1 = cx + sx * 0.5f;
-    const float y0 = cy - sy * 0.5f, y1 = cy + sy * 0.5f;
-    const float z0 = cz - sz * 0.5f, z1 = cz + sz * 0.5f;
-    // 6 faces, 2 triangles each; flat vertex colour, cull disabled.
-    const float v[36][3] = {
-        {x0,y1,z0},{x1,y1,z0},{x1,y1,z1}, {x0,y1,z0},{x1,y1,z1},{x0,y1,z1}, // top
-        {x0,y0,z1},{x1,y0,z1},{x1,y0,z0}, {x0,y0,z1},{x1,y0,z0},{x0,y0,z0}, // bottom
-        {x0,y0,z1},{x0,y1,z1},{x1,y1,z1}, {x0,y0,z1},{x1,y1,z1},{x1,y0,z1}, // front
-        {x1,y0,z0},{x1,y1,z0},{x0,y1,z0}, {x1,y0,z0},{x0,y1,z0},{x0,y0,z0}, // back
-        {x0,y0,z0},{x0,y1,z0},{x0,y1,z1}, {x0,y0,z0},{x0,y1,z1},{x0,y0,z1}, // left
-        {x1,y0,z1},{x1,y1,z1},{x1,y1,z0}, {x1,y0,z1},{x1,y1,z0},{x1,y0,z0}  // right
-    };
-    for( int i = 0; i < 36; ++i )
-    {
-        stream->Colour( colour );
-        stream->Coord( v[i][0], v[i][1], v[i][2] );
-    }
-}
-} // namespace
 
 const int TYPICAL_NUMBER_OF_FRAME_CONTROLLERS = 16;
 
@@ -1149,81 +1084,6 @@ BEGIN_PROFILE("GeometryVehicle::CompDraw->Disp")
     if( !smokeFirst )
     {
         GetSparkleManager()->Render( Sparkle::SRM_SortedOnly );
-    }
-
-    // Built-in procedural interior + clear windows (own geometry).
-    {
-        static bool sGlassCleared = false;
-        const bool interiorsOn = GetAndroidConfigurationManager()->IsCarInteriorsEnabled();
-        if( interiorsOn != sGlassCleared )
-        {
-            ClearGlassCallback cb( interiorsOn );
-            const int count = mCompositeDrawable->GetNumDrawableElement();
-            for( int i = 0; i < count; ++i )
-            {
-                tDrawable* d = mCompositeDrawable->GetDrawableElement( i )->GetDrawable();
-                if( d ) d->ProcessShaders( cb );
-            }
-            sGlassCleared = interiorsOn;
-        }
-        if( interiorsOn && sbDrawVehicle )
-        {
-            rmt::Vector drv = mVehicleOwner->GetDriverLocation();
-            rmt::Vector pas = mVehicleOwner->GetPassengerLocation();
-            if( drv.x == 0.0f && drv.y == 0.0f && drv.z == 0.0f )
-                drv.Set( -0.5f, -0.6f, 0.0f );
-            if( pas.x == 0.0f && pas.y == 0.0f && pas.z == 0.0f )
-                pas.Set( 0.5f, -0.6f, 0.0f );
-            const float cx = ( drv.x + pas.x ) * 0.5f;
-            float width = rmt::Fabs( pas.x - drv.x ) + 0.95f;
-            if( width < 1.25f ) width = 1.25f;
-            if( width > 2.2f ) width = 2.2f;
-            const float seatY = drv.y;
-            const float seatZ = drv.z;
-
-            static pddiShader* sInteriorShader = NULL;
-            if( sInteriorShader == NULL )
-            {
-                sInteriorShader = p3d::device->NewShader( "simple" );
-                sInteriorShader->SetInt( PDDI_SP_SHADEMODE, PDDI_SHADE_FLAT );
-                sInteriorShader->SetInt( PDDI_SP_BLENDMODE, PDDI_BLEND_NONE );
-            }
-            const pddiColour seatCol( 92, 74, 60, 255 );
-            const pddiColour dashCol( 48, 46, 52, 255 );
-            const pddiColour trimCol( 30, 29, 34, 255 );
-            const pddiColour floorCol( 38, 36, 40, 255 );
-
-            // boxes: floor, 2 seat bases, 2 seat backs, rear bench,
-            // dashboard, console, steering column + 12 rim segments + hub
-            const int numBoxes = 1 + 2 + 2 + 1 + 1 + 1 + 1 + 12 + 1;
-            p3d::stack->PushMultiply( mVehicleOwner->GetTransform() );
-            pddiCullMode cm = p3d::pddi->GetCullMode();
-            p3d::pddi->SetCullMode( PDDI_CULL_NONE );
-            pddiPrimStream* stream = p3d::pddi->BeginPrims(
-                sInteriorShader, PDDI_PRIM_TRIANGLES, PDDI_V_C, numBoxes * 36 );
-            InteriorBox( stream, cx, seatY - 0.08f, seatZ + 0.05f, width, 0.08f, 1.55f, floorCol );
-            InteriorBox( stream, drv.x, seatY + 0.10f, seatZ, 0.58f, 0.16f, 0.58f, seatCol );
-            InteriorBox( stream, pas.x, seatY + 0.10f, pas.z, 0.58f, 0.16f, 0.58f, seatCol );
-            InteriorBox( stream, drv.x, seatY + 0.48f, seatZ - 0.30f, 0.58f, 0.72f, 0.14f, seatCol );
-            InteriorBox( stream, pas.x, seatY + 0.48f, pas.z - 0.30f, 0.58f, 0.72f, 0.14f, seatCol );
-            InteriorBox( stream, cx, seatY + 0.42f, seatZ - 0.85f, width - 0.15f, 0.78f, 0.16f, seatCol );
-            InteriorBox( stream, cx, seatY + 0.62f, seatZ + 0.68f, width, 0.24f, 0.34f, dashCol );
-            InteriorBox( stream, cx, seatY + 0.22f, seatZ + 0.18f, 0.30f, 0.34f, 0.85f, trimCol );
-            InteriorBox( stream, drv.x, seatY + 0.52f, seatZ + 0.52f, 0.09f, 0.09f, 0.30f, trimCol );
-            for( int i = 0; i < 12; ++i )
-            {
-                const float a = (float)i * 6.2831853f / 12.0f;
-                InteriorBox( stream,
-                    drv.x + 0.21f * rmt::Cos( a ),
-                    seatY + 0.60f + 0.21f * rmt::Sin( a ),
-                    seatZ + 0.40f,
-                    0.085f, 0.085f, 0.045f, trimCol );
-            }
-            InteriorBox( stream, drv.x, seatY + 0.60f, seatZ + 0.40f, 0.16f, 0.10f, 0.06f, dashCol );
-            p3d::pddi->EndPrims( stream );
-            p3d::pddi->SetCullMode( cm );
-            p3d::stack->Pop();
-        }
     }
 
     if( m_Collectible )
