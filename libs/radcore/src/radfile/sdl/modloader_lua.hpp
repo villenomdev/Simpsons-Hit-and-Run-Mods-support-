@@ -12,6 +12,26 @@ struct ModPathHandlerRule
     int ownerSlot; // 0 base, 1 overlay
 };
 
+// General first-person camera support declared by a mod in Meta.ini:
+// RequiredHack=FirstPersonCameraSupport and/or a [FirstPersonCamera]
+// section. Any mod may declare it; the engine never checks mod names.
+struct FirstPersonCameraConfig
+{
+    bool enabled;
+    bool startInFirstPerson;
+    float fovDegrees;      // vertical, 0 = engine default
+    float carFovDegrees;   // vertical, 0 = fovDegrees
+    float eyeOffset;       // metres above the head joint
+    float eyeAhead;        // metres ahead of the eyes
+    bool hideCharacter;    // on foot only
+    float carLookReturn;   // seconds, 0 = never
+    FirstPersonCameraConfig()
+        : enabled( false ), startInFirstPerson( false ),
+          fovDegrees( 0.0f ), carFovDegrees( 0.0f ),
+          eyeOffset( 0.05f ), eyeAhead( 0.15f ),
+          hideCharacter( true ), carLookReturn( 2.5f ) {}
+};
+
 struct ModSetting
 {
     std::string name;
@@ -31,6 +51,7 @@ struct ModLuaContext
     std::string version;
     std::string internalName;
     bool isMain;
+    FirstPersonCameraConfig firstPersonCamera;
     std::map<std::string, ModSetting> settings;
     std::vector<std::string> requiredHacks;
     ModLuaContext() : isMain( false ) {}
@@ -70,6 +91,8 @@ public:
 
     bool GetSetting( const std::string& name, ModSetting& outSetting ) const;
     bool IsHackRequired( const std::string& name ) const;
+    // Overlay slot wins when it declares the camera, else base slot.
+    bool GetFirstPersonCameraConfig( FirstPersonCameraConfig& out ) const;
     bool EnsureDirectoryExists( const std::string& path );
 
 private:

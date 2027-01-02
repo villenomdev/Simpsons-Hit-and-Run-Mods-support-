@@ -659,6 +659,32 @@ void ModLoaderLua::ParseMetaIni( int slot, const std::string& metaPath )
                          s.name.c_str(), s.type.c_str(), s.defaultValue.c_str());
             }
         }
+        else if( strcasecmp( currentSection.c_str(), "FirstPersonCamera" ) == 0 )
+        {
+            FirstPersonCameraConfig& cfg = m_contexts[slot].firstPersonCamera;
+            cfg.enabled = true;
+            for( auto it = currentSectionKeys.begin(); it != currentSectionKeys.end(); ++it )
+            {
+                const std::string& k = it->first;
+                const std::string& v = it->second;
+                bool truthy = ( v == "1" || strcasecmp( v.c_str(), "true" ) == 0 );
+                if( strcasecmp( k.c_str(), "Enabled" ) == 0 ) cfg.enabled = truthy;
+                else if( strcasecmp( k.c_str(), "StartInFirstPerson" ) == 0 ) cfg.startInFirstPerson = truthy;
+                else if( strcasecmp( k.c_str(), "FOV" ) == 0 ) cfg.fovDegrees = (float)atof( v.c_str() );
+                else if( strcasecmp( k.c_str(), "CarFOV" ) == 0 ) cfg.carFovDegrees = (float)atof( v.c_str() );
+                else if( strcasecmp( k.c_str(), "EyeOffset" ) == 0 ) cfg.eyeOffset = (float)atof( v.c_str() );
+                else if( strcasecmp( k.c_str(), "EyeAhead" ) == 0 ) cfg.eyeAhead = (float)atof( v.c_str() );
+                else if( strcasecmp( k.c_str(), "HideCharacter" ) == 0 ) cfg.hideCharacter = truthy;
+                else if( strcasecmp( k.c_str(), "CarLookReturn" ) == 0 ) cfg.carLookReturn = (float)atof( v.c_str() );
+            }
+            if( cfg.fovDegrees < 0.0f ) cfg.fovDegrees = 0.0f;
+            if( cfg.fovDegrees > 120.0f ) cfg.fovDegrees = 120.0f;
+            if( cfg.carFovDegrees < 0.0f ) cfg.carFovDegrees = 0.0f;
+            if( cfg.carFovDegrees > 120.0f ) cfg.carFovDegrees = 120.0f;
+            MOD_LOGI("[ModLoaderLua] FirstPersonCamera declared by slot %d: enabled=%d start=%d fov=%.1f carFov=%.1f",
+                     slot + 1, cfg.enabled ? 1 : 0, cfg.startInFirstPerson ? 1 : 0,
+                     cfg.fovDegrees, cfg.carFovDegrees);
+        }
         else if( strcasecmp( currentSection.c_str(), "Miscellaneous" ) == 0 )
         {
             if( currentSectionKeys.find( "Title" ) != currentSectionKeys.end() )
@@ -714,6 +740,10 @@ void ModLoaderLua::ParseMetaIni( int slot, const std::string& metaPath )
                 if( strcasecmp( k.c_str(), "RequiredHack" ) == 0 )
                 {
                     m_contexts[slot].requiredHacks.push_back( v );
+                    if( strcasecmp( v.c_str(), "FirstPersonCameraSupport" ) == 0 )
+                    {
+                        m_contexts[slot].firstPersonCamera.enabled = true;
+                    }
                     MOD_LOGI( "[ModLoaderLua] RequiredHack '%s'", v.c_str() );
                 }
             }
@@ -1245,6 +1275,20 @@ bool ModLoaderLua::HandleFileRequestForSlot( int slot, const char* cleanFileName
         }
     }
 
+    return false;
+}
+
+bool ModLoaderLua::GetFirstPersonCameraConfig( FirstPersonCameraConfig& out ) const
+{
+    // Overlay wins file conflicts, so it also wins camera declaration.
+    for( int slot = 1; slot >= 0; --slot )
+    {
+        if( m_contexts[slot].firstPersonCamera.enabled )
+        {
+            out = m_contexts[slot].firstPersonCamera;
+            return true;
+        }
+    }
     return false;
 }
 
