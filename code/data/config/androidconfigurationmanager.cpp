@@ -84,7 +84,7 @@ void AndroidConfigurationManager::SetDefaults()
     m_enableGamelog = true;
     m_firstPersonCamera = false;
     m_firstPersonSensitivity = 5;
-    m_numFpViewOffsets = 0;
+    m_fpViewOffsets.clear();
     strncpy( m_modsPath, "/storage/emulated/0/Simpsons Hit and Run/mods", sizeof( m_modsPath ) );
     m_modsPath[ sizeof( m_modsPath ) - 1 ] = '\0';
     m_activeMod[ 0 ] = '\0';
@@ -352,7 +352,13 @@ bool AndroidConfigurationManager::GetFirstPersonViewOffset
 {
     char clean[ 64 ];
     SanitizeFpViewKey( key, clean, sizeof( clean ) );
-    for( int i = 0; i < m_numFpViewOffsets; ++i )
+    if( strcmp( clean, "onfoot" ) == 0 )
+    {
+        // Vehicle interior only: an old on-foot offset never applies.
+        x = y = z = 0.0f;
+        return false;
+    }
+    for( size_t i = 0; i < m_fpViewOffsets.size(); ++i )
     {
         if( strcmp( m_fpViewOffsets[ i ].key, clean ) == 0 )
         {
@@ -371,10 +377,16 @@ void AndroidConfigurationManager::SetFirstPersonViewOffset
 {
     char clean[ 64 ];
     SanitizeFpViewKey( key, clean, sizeof( clean ) );
+    if( strcmp( clean, "onfoot" ) == 0 )
+    {
+        // Vehicle interior only: drop any old on-foot entry instead
+        // of saving it again.
+        return;
+    }
     x = ClampFpView( x, -0.60f, 0.60f );
     y = ClampFpView( y, -0.50f, 0.60f );
     z = ClampFpView( z, -0.60f, 0.80f );
-    for( int i = 0; i < m_numFpViewOffsets; ++i )
+    for( size_t i = 0; i < m_fpViewOffsets.size(); ++i )
     {
         if( strcmp( m_fpViewOffsets[ i ].key, clean ) == 0 )
         {
@@ -385,14 +397,14 @@ void AndroidConfigurationManager::SetFirstPersonViewOffset
             return;
         }
     }
-    if( m_numFpViewOffsets < 64 )
-    {
-        FirstPersonViewOffset& e = m_fpViewOffsets[ m_numFpViewOffsets++ ];
-        strncpy( e.key, clean, sizeof( e.key ) - 1 );
-        e.key[ sizeof( e.key ) - 1 ] = '\0';
-        e.x = x; e.y = y; e.z = z;
-        m_dirty = true;
-    }
+    // No limit on how many vehicles are saved: each entry is a
+    // name plus three numbers, a few dozen bytes.
+    FirstPersonViewOffset e;
+    strncpy( e.key, clean, sizeof( e.key ) - 1 );
+    e.key[ sizeof( e.key ) - 1 ] = '\0';
+    e.x = x; e.y = y; e.z = z;
+    m_fpViewOffsets.push_back( e );
+    m_dirty = true;
 }
 
 void AndroidConfigurationManager::SetModsPath( const char* path )
@@ -617,7 +629,7 @@ void AndroidConfigurationManager::WriteConfigurationFile()
     fprintf( file, "# first_person_sensitivity: 1-13 (first person look speed, 5 = default)\n" );
     fprintf( file, "first_person_sensitivity=%d\n", m_firstPersonSensitivity );
     fprintf( file, "# fp_view_<vehicle>: Adjust First Person View eye offset (lateral,height,forward) per vehicle\n" );
-    for( int i = 0; i < m_numFpViewOffsets; ++i )
+    for( size_t i = 0; i < m_fpViewOffsets.size(); ++i )
     {
         fprintf( file, "fp_view_%s=%.3f,%.3f,%.3f\n",
                  m_fpViewOffsets[ i ].key,

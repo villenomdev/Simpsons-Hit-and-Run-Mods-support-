@@ -1,6 +1,8 @@
 #ifndef ANDROID_CONFIGURATION_MANAGER_H
 #define ANDROID_CONFIGURATION_MANAGER_H
 
+#include <vector>
+
 class AndroidConfigurationManager
 {
 public:
@@ -20,7 +22,8 @@ public:
     bool IsFirstPersonCameraEnabled() const;
     int GetFirstPersonSensitivity() const;
     // Adjust First Person View: saved eye offset per vehicle
-    // (key = vehicle name, mods included; "onfoot" on foot).
+    // (key = vehicle name, mods included; vehicle interior only,
+    // no limit on how many vehicles are saved).
     bool GetFirstPersonViewOffset( const char* key, float& x, float& y, float& z ) const;
     void SetFirstPersonViewOffset( const char* key, float x, float y, float z );
     const char* GetModsPath() const;
@@ -74,8 +77,7 @@ private:
         char key[ 64 ];
         float x, y, z;
     };
-    FirstPersonViewOffset m_fpViewOffsets[ 64 ];
-    int m_numFpViewOffsets;
+    std::vector< FirstPersonViewOffset > m_fpViewOffsets;
     bool m_dirty;
 
     char m_modsPath[ 512 ];
