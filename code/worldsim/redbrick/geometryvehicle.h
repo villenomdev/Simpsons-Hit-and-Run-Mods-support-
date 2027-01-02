@@ -304,6 +304,7 @@ private:
     tShader* mRoofShader;
     int mRoofAlpha;
     int mRoofTargetAlpha;
+    bool mGlassClearedForFirstPerson;
 
 
     std::vector< VehicleFrameController, s2alloc< VehicleFrameController > > mFrameControllers;

@@ -4242,6 +4242,46 @@ void Vehicle::GetFirstPersonPosition( rmt::Vector* position )
         GetHeading( &heading );
         heading.Scale( -0.45f );
         head.Add( heading );
+        // Clamp the eye into the seated eye box around the driver
+        // seat joint, in vehicle space. In large vehicles (fire
+        // truck) the animated head plus the 0.45 pull-back put the
+        // eye inside/behind the seat and cab wall, facing opaque
+        // panels instead of out of the windshield. General rule
+        // for every vehicle: eye stays near the seat, at seated
+        // eye height, never behind the seat back.
+        {
+            rmt::Matrix inv = mTransform;
+            inv.Invert();
+            rmt::Vector local;
+            inv.Transform( head, &local );
+            const rmt::Vector seat = mDriverLocation;
+            if( seat.x != 0.0f || seat.y != 0.0f || seat.z != 0.0f )
+            {
+                rmt::Vector clamped = local;
+                if( clamped.x < seat.x - 0.35f ) clamped.x = seat.x - 0.35f;
+                if( clamped.x > seat.x + 0.35f ) clamped.x = seat.x + 0.35f;
+                if( clamped.y < seat.y + 0.45f ) clamped.y = seat.y + 0.45f;
+                if( clamped.y > seat.y + 1.05f ) clamped.y = seat.y + 1.05f;
+                if( clamped.z < seat.z - 0.10f ) clamped.z = seat.z - 0.10f;
+                if( clamped.z > seat.z + 0.55f ) clamped.z = seat.z + 0.55f;
+                if( clamped.x != local.x || clamped.y != local.y ||
+                    clamped.z != local.z )
+                {
+                    static int sClampLog = 0;
+                    if( sClampLog < 8 )
+                    {
+                        ++sClampLog;
+                        GameLog_Recordf( "Camera",
+                            "FP eye clamped to seat box: local=(%.2f,%.2f,%.2f) seat=(%.2f,%.2f,%.2f) extents=(%.2f,%.2f,%.2f)",
+                            local.x, local.y, local.z,
+                            seat.x, seat.y, seat.z,
+                            mExtents.x, mExtents.y, mExtents.z );
+                    }
+                    local = clamped;
+                    mTransform.Transform( local, &head );
+                }
+            }
+        }
         rmt::Vector offset;
         offset.Sub( head, vehiclePos );
         // Validate against the vehicle extents: a stale or

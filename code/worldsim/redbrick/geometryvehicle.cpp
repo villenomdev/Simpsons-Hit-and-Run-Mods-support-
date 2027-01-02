@@ -46,12 +46,49 @@
 #include <radmath/util.hpp>
 #include <debug/debuginfo.h>
 #include <worldsim/redbrick/trafficbodydrawable.h>
+#include <debug/gamelog.h>
+#include <string.h>
+#include <ctype.h>
 #include <worldsim/coins/sparkle.h>
 
 //#define SHADOW_EDITTING
 
 
 const int TYPICAL_NUMBER_OF_FRAME_CONTROLLERS = 16;
+
+// Vehicle glass transparent only from the first-person viewpoint:
+// glass-named shaders get alpha blend + low diffuse alpha while
+// FirstPersonCam is active, restored when leaving it. Third
+// person and the rest of the game are untouched. Diffuse RGB is
+// never changed; emissive-alpha drives diffuse alpha in GLES.
+namespace
+{
+struct FirstPersonGlassCallback : public tDrawable::ShaderCallback
+{
+    bool clear;
+    int matched;
+    explicit FirstPersonGlassCallback( bool c ) : clear( c ), matched( 0 ) {}
+    virtual tShader* Process( tShader* shader )
+    {
+        if( shader == NULL ) return shader;
+        const char* name = shader->GetName();
+        if( name == NULL ) return shader;
+        char lower[ 128 ];
+        int i = 0;
+        for( ; name[ i ] && i < 127; ++i )
+            lower[ i ] = (char)tolower( (unsigned char)name[ i ] );
+        lower[ i ] = '\0';
+        if( strstr( lower, "glass" ) || strstr( lower, "window" ) ||
+            strstr( lower, "windshield" ) || strstr( lower, "windscreen" ) )
+        {
+            ++matched;
+            shader->SetInt( PDDI_SP_BLENDMODE, PDDI_BLEND_ALPHA );
+            shader->SetInt( PDDI_SP_EMISSIVEALPHA, clear ? 45 : 255 );
+        }
+        return shader;
+    }
+};
+} // namespace
 
 // this is by artist design... the value is between 0 and 255
 static const int INCAR_ROOF_ALPHA = 100;
@@ -217,7 +254,8 @@ GeometryVehicle::GeometryVehicle():
 
     mRoofShader = NULL;
     mRoofAlpha = 255;
-    mRoofTargetAlpha = 255; 
+    mRoofTargetAlpha = 255;
+    mGlassClearedForFirstPerson = false;
 
     mRoofOpacShape = NULL;
     mRoofAlphaShape = NULL;
@@ -1069,6 +1107,33 @@ END_PROFILE("GeometryVehicle::Ghost")
                 mRoofOpacShape->SetVisibility( false );
                 mRoofAlphaShape->SetVisibility( true );
             }
+        }
+    }
+
+    // Glass transparency follows the active camera, per vehicle
+    // instance, applied/restored only on transitions.
+    {
+        SuperCam* activeCam = GetSuperCamManager()->GetSCC( 0 )
+            ? GetSuperCamManager()->GetSCC( 0 )->GetActiveSuperCam()
+            : NULL;
+        const bool firstPerson = activeCam != NULL &&
+            activeCam->GetType() == SuperCam::FIRST_PERSON_CAM;
+        if( firstPerson != mGlassClearedForFirstPerson &&
+            mCompositeDrawable != NULL )
+        {
+            FirstPersonGlassCallback cb( firstPerson );
+            const int count = mCompositeDrawable->GetNumDrawableElement();
+            for( int i = 0; i < count; ++i )
+            {
+                tDrawable* d = mCompositeDrawable
+                    ->GetDrawableElement( i )->GetDrawable();
+                if( d ) d->ProcessShaders( cb );
+            }
+            mGlassClearedForFirstPerson = firstPerson;
+            GameLog_Recordf( "Camera",
+                "FP glass %s: vehicleID=%d glassShaders=%d",
+                firstPerson ? "transparent" : "restored",
+                (int)mVehicleOwner->mVehicleID, cb.matched );
         }
     }
 
