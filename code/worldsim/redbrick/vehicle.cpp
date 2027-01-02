@@ -4232,15 +4232,15 @@ void Vehicle::GetFirstPersonPosition( rmt::Vector* position )
     {
         poser::Pose* pose = mpDriver->GetPuppet()->GetPose();
         rmt::Vector head = pose->GetJoint( 17 )->GetWorldMatrix().Row( 3 );
-        // Eye at seated head height, not on top of it: the head
-        // joint sits high (hair/hat), which put the camera in the
-        // roof. Lower to eye level and pull back a little so the
-        // dashboard, wheel, hood and windshield frame frame the
-        // view like a driver's seat.
-        head.y -= 0.32f;
+        // Eye just below the head joint and pulled back behind
+        // the wheel: lower/closer put the wheel right against
+        // the eye, filling the screen. This frames the dashboard
+        // low, the hood and the windshield frame, like sitting
+        // in the driver's seat looking out.
+        head.y -= 0.12f;
         rmt::Vector heading;
         GetHeading( &heading );
-        heading.Scale( -0.22f );
+        heading.Scale( -0.45f );
         head.Add( heading );
         rmt::Vector offset;
         offset.Sub( head, vehiclePos );
@@ -4270,8 +4270,8 @@ void Vehicle::GetFirstPersonPosition( rmt::Vector* position )
     // Driver seat joint in vehicle space, eye height above it,
     // pulled back a little, transformed to world offset.
     rmt::Vector seat = mDriverLocation;
-    seat.y += 0.55f;
-    seat.z -= 0.22f;
+    seat.y += 0.75f;
+    seat.z -= 0.45f;
     seat.Transform( mTransform );
     position->Sub( seat, vehiclePos );
 }
