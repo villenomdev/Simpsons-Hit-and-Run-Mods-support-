@@ -30,6 +30,7 @@
 #include <worldsim/character/charactermanager.h>
 #include <worldsim/character/character.h>
 #include <modloader_lua.hpp>
+#include <data/config/androidconfigurationmanager.h>
 
 //*****************************************************************************
 //
@@ -254,7 +255,10 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     // Reduced look sensitivity, first person only (outside FP the
     // normal camera sensitivity is untouched). Quadratic response
     // keeps small stick movements fine.
-    const float LOOK_SPEED = rmt::DegToRadian( 70.0f ); // per second at full deflection
+    // Pause > Options > Settings > First Person Sensitivity (1-10,
+    // default 5): 30..120 degrees/s in 10-degree steps, FP only.
+    const float LOOK_SPEED = rmt::DegToRadian(
+        20.0f + 10.0f * (float)GetAndroidConfigurationManager()->GetFirstPersonSensitivity() );
     const float MAX_PITCH = rmt::DegToRadian( inCar ? 45.0f : 80.0f );
     const float MAX_YAW_CAR = rmt::DegToRadian( 150.0f );
 
