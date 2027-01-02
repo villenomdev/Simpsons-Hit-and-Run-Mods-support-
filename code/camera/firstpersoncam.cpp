@@ -246,7 +246,8 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     if ( dt > 0.1f ) dt = 0.1f;
 
     // Saved eye offset for this vehicle (name is stable across
-    // sessions and includes mod vehicles; on foot uses "onfoot").
+    // sessions and includes mod vehicles). Vehicle interior only:
+    // on foot no saved offset ever applies.
     char viewKey[ 64 ];
     if ( inCar && mTarget->GetName() != NULL && mTarget->GetName()[ 0 ] != '\0' )
     {
@@ -258,10 +259,10 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     }
     else
     {
-        snprintf( viewKey, sizeof( viewKey ), "onfoot" );
+        viewKey[ 0 ] = '\0';
     }
     float viewOffX = 0.0f, viewOffY = 0.0f, viewOffZ = 0.0f;
-    bool viewLoaded = GetAndroidConfigurationManager()
+    bool viewLoaded = inCar && GetAndroidConfigurationManager()
         ->GetFirstPersonViewOffset( viewKey, viewOffX, viewOffY, viewOffZ );
     if ( strcmp( sLastLoadedKey, viewKey ) != 0 )
     {
@@ -274,6 +275,12 @@ void FirstPersonCam::Update( unsigned int milliseconds )
         }
     }
 
+    if ( sAdjustRequested && !sAdjusting && !inCar )
+    {
+        sAdjustRequested = false;
+        GameLog_Recordf( "Camera",
+            "FP adjust refused: not in a vehicle (vehicle interior only)" );
+    }
     if ( sAdjustRequested && !sAdjusting )
     {
         sAdjustRequested = false;
@@ -290,7 +297,18 @@ void FirstPersonCam::Update( unsigned int milliseconds )
         // Freeze character/vehicle: only the camera controller
         // accepts ACTIVE_ANIM_CAM.
         GetInputManager()->SetGameState( Input::ACTIVE_ANIM_CAM );
-        if ( strcmp( sAdjKey, viewKey ) != 0 )
+        if ( !inCar )
+        {
+            // Left the vehicle while adjusting: save for that
+            // vehicle and end the adjustment; there is no on-foot
+            // adjustment.
+            SaveAdjustView( "left vehicle" );
+            sAdjusting = false;
+            GetInputManager()->SetGameState( Input::DEACTIVE_ANIM_CAM );
+            GameLog_Recordf( "Camera",
+                "FP adjust exit vehicle=%s (left vehicle)", sAdjKey );
+        }
+        else if ( strcmp( sAdjKey, viewKey ) != 0 )
         {
             // Vehicle changed under us: save for the old one and
             // start from the new vehicle's saved offset.
@@ -507,8 +525,8 @@ void FirstPersonCam::Update( unsigned int milliseconds )
         position.Add( ahead );
     }
     // Adjust First Person View offset, in target space
-    // (x lateral, y height, z forward), first person only.
-    if ( viewOffX != 0.0f || viewOffY != 0.0f || viewOffZ != 0.0f )
+    // (x lateral, y height, z forward), vehicle interior only.
+    if ( inCar && ( viewOffX != 0.0f || viewOffY != 0.0f || viewOffZ != 0.0f ) )
     {
         rmt::Vector localOff( viewOffX, viewOffY, viewOffZ );
         localOff.Transform( mat );
