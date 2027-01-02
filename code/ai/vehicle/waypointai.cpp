@@ -98,6 +98,7 @@ WaypointAI::WaypointAI(
     mBestDistToWaypoint( 1000000.0f ),
     mSecondsNoProgress( 0.0f ),
     mWatchdogWaypoint( -1 ),
+    mWatchdogSoftTried( false ),
     mAutoResetOnDestroyed( autoResetOnDestroyed ),
     mSecondsTillResetOnSpot( 0.0f ),
 
@@ -765,33 +766,85 @@ void WaypointAI::UpdateProgressWatchdog( float timeins )
         mWatchdogWaypoint = miCurrentWayPoint;
         mBestDistToWaypoint = dist;
         mSecondsNoProgress = 0.0f;
+        mWatchdogSoftTried = false;
         return;
     }
+    // Round 111: mBestDistToWaypoint is an anchor, not a running
+    // minimum. Updating it every frame meant dist could never be
+    // 5 m below it, so the timer fired every 12 s even while the
+    // vehicle was steadily approaching (gamelog_0_d5qa: famil_v
+    // 481 -> 445 -> 350 -> 202 m, reset each time, in front of the
+    // player). Only a real 5 m improvement moves the anchor and
+    // clears the timer.
     if( dist < mBestDistToWaypoint - 5.0f )
     {
         mBestDistToWaypoint = dist;
         mSecondsNoProgress = 0.0f;
+        mWatchdogSoftTried = false;
         return;
-    }
-    if( dist < mBestDistToWaypoint )
-    {
-        mBestDistToWaypoint = dist;
     }
 
     mSecondsNoProgress += timeins;
-    if( mSecondsNoProgress < 12.0f || dist <= mTriggerRadius )
+    if( mSecondsNoProgress < 20.0f || dist <= mTriggerRadius )
     {
         return;
     }
 
-    GameLog_Recordf( "WaypointAI",
-        "No progress to waypoint %d for %.1fs (dist=%.1f best=%.1f pos=(%.1f,%.1f,%.1f) vehicle='%s'): resetting onto road",
-        miCurrentWayPoint, mSecondsNoProgress, dist, mBestDistToWaypoint,
-        myPos.x, myPos.y, myPos.z, v->mName ? v->mName : "?" );
+    // Where is the player relative to this vehicle? A reposition in
+    // view, nearby, or ahead of the player reads as a teleport and
+    // causes the crash Allyson filmed while following the police
+    // car. Visibility is approximated from the player avatar: within
+    // 90 m and not well behind the player's heading.
+    float playerDist = 1000000.0f;
+    float playerDot = -1.0f;
+    Avatar* player = GetAvatarManager()->GetAvatarForPlayer( 0 );
+    if( player )
+    {
+        rmt::Vector playerPos, playerHeading;
+        player->GetPosition( playerPos );
+        player->GetHeading( playerHeading );
+        rmt::Vector toVehicle = myPos - playerPos;
+        toVehicle.y = 0.0f;
+        playerDist = toVehicle.Magnitude();
+        toVehicle.NormalizeSafe();
+        playerHeading.y = 0.0f;
+        playerHeading.NormalizeSafe();
+        playerDot = playerHeading.DotProduct( toVehicle );
+    }
+    bool visibleOrNear = ( playerDist < 45.0f ) ||
+        ( playerDist < 90.0f && playerDot > -0.2f );
 
-    // Back onto the closest road, then face the waypoint: ResetOnSpot
-    // aligns to the road in whichever direction the vehicle happened
-    // to be facing while circling, which can be exactly backwards.
+    if( visibleOrNear || !mWatchdogSoftTried )
+    {
+        // Gentle recovery first, and the only recovery while the
+        // player can see it: drop stale path state so steering
+        // repopulates from the current spot and drive out of it.
+        // No position or heading change, so nothing jumps.
+        GameLog_Recordf( "WaypointAI",
+            "Recovery soft-repath waypoint %d noProgress=%.1fs dist=%.1f anchor=%.1f playerDist=%.1f playerDot=%.2f visibleOrNear=%d vehicle='%s'",
+            miCurrentWayPoint, mSecondsNoProgress, dist,
+            mBestDistToWaypoint, playerDist, playerDot,
+            visibleOrNear ? 1 : 0, v->mName ? v->mName : "?" );
+        mLastPathElement.elem = NULL;
+        mLastRoadSegment = NULL;
+        ResetSegments();
+        mCurrWayPointHasMoved = true;
+        SetState( STATE_ACCEL );
+        mWatchdogSoftTried = true;
+        mBestDistToWaypoint = dist;
+        mSecondsNoProgress = 0.0f;
+        return;
+    }
+
+    // Soft recovery already failed and the player is far and not
+    // looking at it (the circling Mr. Bean case): only now put the
+    // vehicle back on the closest road, facing the waypoint.
+    GameLog_Recordf( "WaypointAI",
+        "Recovery reposition waypoint %d noProgress=%.1fs dist=%.1f anchor=%.1f playerDist=%.1f playerDot=%.2f visibleOrNear=0 pos=(%.1f,%.1f,%.1f) vehicle='%s'",
+        miCurrentWayPoint, mSecondsNoProgress, dist, mBestDistToWaypoint,
+        playerDist, playerDot, myPos.x, myPos.y, myPos.z,
+        v->mName ? v->mName : "?" );
+
     v->ResetOnSpot( false );
 
     rmt::Vector newPos, heading;
@@ -812,8 +865,6 @@ void WaypointAI::UpdateProgressWatchdog( float timeins )
         v->SetTransform( m );
     }
 
-    // Stale path state is what kept steering at the unreachable point:
-    // drop it so UpdateSelf/FillSegments repopulate from the new spot.
     mLastPathElement.elem = NULL;
     mLastRoadSegment = NULL;
     ResetSegments();
@@ -823,8 +874,8 @@ void WaypointAI::UpdateProgressWatchdog( float timeins )
     mBestDistToWaypoint = 1000000.0f;
     mSecondsNoProgress = 0.0f;
     mWatchdogWaypoint = -1;
+    mWatchdogSoftTried = false;
 }
-
 
 void WaypointAI::ClearWaypoints()
 {
@@ -834,6 +885,7 @@ void WaypointAI::ClearWaypoints()
     mBestDistToWaypoint = 1000000.0f;
     mSecondsNoProgress = 0.0f;
     mWatchdogWaypoint = -1;
+    mWatchdogSoftTried = false;
 }
 
 void WaypointAI::AddWaypoint( Locator* loc )

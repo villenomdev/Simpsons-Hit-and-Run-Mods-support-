@@ -149,6 +149,7 @@ private:
     float mBestDistToWaypoint;
     float mSecondsNoProgress;
     int mWatchdogWaypoint;
+    bool mWatchdogSoftTried;
     bool mAutoResetOnDestroyed : 1;
     float mSecondsTillResetOnSpot;
     WaypointAIType mWaypointAIType;
