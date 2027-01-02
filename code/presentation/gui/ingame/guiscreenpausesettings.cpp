@@ -558,6 +558,15 @@ void CGuiScreenPauseSettings::HandleMessage
                         "FP adjust ignored: First Person is Off" );
                     break;
                 }
+                if( logicalItem == MENU_ITEM_ADJUST_FIRST_PERSON_VIEW &&
+                    !GetAvatarManager()->GetAvatarForPlayer( 0 )->IsInCar() )
+                {
+                    // Vehicle interior only: on foot the adjustment
+                    // does not start.
+                    GameLog_Recordf( "Camera",
+                        "FP adjust refused: not in a vehicle (vehicle interior only)" );
+                    break;
+                }
                 if( logicalItem == MENU_ITEM_ADJUST_FIRST_PERSON_VIEW )
                 {
                     GameLog_Recordf( "Camera",
