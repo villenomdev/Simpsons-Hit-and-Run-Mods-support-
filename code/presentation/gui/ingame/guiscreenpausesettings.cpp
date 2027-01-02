@@ -413,6 +413,12 @@ void CGuiScreenPauseSettings::HandleMessage
                     SuperCam::Type superCamType =
                         m_cameraSelections[ m_currentCameraSelectionMode ][ param2 ];
 
+                    // Explicit pause-menu choice wins over the
+                    // first-person preference.
+                    GetSuperCamManager()->GetSCC( 0 )->SetFirstPersonPreferred
+                    (
+                        superCamType == SuperCam::FIRST_PERSON_CAM
+                    );
                     GetSuperCamManager()->GetSCC( 0 )->SelectSuperCam
                     (
                         superCamType,
