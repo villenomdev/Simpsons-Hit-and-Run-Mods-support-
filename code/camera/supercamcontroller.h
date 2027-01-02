@@ -62,7 +62,7 @@ public:
         mouseLookUp,
         mouseLookDown
 #endif
-        ,moveLeft, moveRight, moveUp, moveDown
+        ,moveLeft, moveRight, moveUp, moveDown, leftStickX
     };
 
     SuperCamController();

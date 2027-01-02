@@ -176,10 +176,13 @@ void SuperCamController::LoadControllerMappings( unsigned int controllerId )
     Map( "feMouseDown", mouseLookDown, 0, controllerId );
     #endif
     // Left stick, for Adjust First Person View (lateral/height).
-    Map( "MoveLeft", moveLeft, 0, controllerId );
-    Map( "MoveRight", moveRight, 0, controllerId );
-    Map( "MoveUp", moveUp, 0, controllerId );
-    Map( "MoveDown", moveDown, 0, controllerId );
+    // This build is RAD_CONSOLE+RAD_WIN32 (not RAD_PC): the input
+    // points are the console stick names. "MoveLeft" etc. do not
+    // exist here, Map() failed silently and lateral/height never
+    // moved. Gamepad left stick and the touch virtual left stick
+    // both arrive as LeftStickX/LeftStickY.
+    Map( "LeftStickX", leftStickX, 0, controllerId );
+    Map( "LeftStickY", leftStickY, 0, controllerId );
 }
 
 //=============================================================================

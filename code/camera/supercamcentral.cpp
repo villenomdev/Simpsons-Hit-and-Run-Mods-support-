@@ -702,7 +702,10 @@ void SuperCamCentral::Update( unsigned int milliseconds, bool isFirstSubstep )
         }
 
     #if defined(RAD_ANDROID)
-        if ( TouchCameraController::GetInstance().ConsumeCameraToggleRequest() )
+        // While adjusting the FP view the touch camera button is
+        // the reset button; leave the request for FirstPersonCam.
+        if ( !FirstPersonCam::IsAdjustingView() &&
+             TouchCameraController::GetInstance().ConsumeCameraToggleRequest() )
         {
             cameraTogglePressed = true;
         }

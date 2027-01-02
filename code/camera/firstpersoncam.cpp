@@ -33,6 +33,9 @@
 #include <data/config/androidconfigurationmanager.h>
 #include <string.h>
 #include <stdio.h>
+#if defined(RAD_ANDROID)
+#include <input/touch/touchcameracontroller.h>
+#endif
 
 //*****************************************************************************
 //
@@ -299,14 +302,24 @@ void FirstPersonCam::Update( unsigned int milliseconds )
         bool camToggle = false, selectBtn = false;
         if ( mController )
         {
-            lx = mController->GetValue( SuperCamController::moveRight ) -
-                 mController->GetValue( SuperCamController::moveLeft );
-            ly = mController->GetValue( SuperCamController::moveUp ) -
-                 mController->GetValue( SuperCamController::moveDown );
+            // Left stick in general: gamepad and touch virtual
+            // stick both arrive as LeftStickX/LeftStickY (up is
+            // positive in this port, same as character forward).
+            lx = mController->GetValue( SuperCamController::leftStickX );
+            ly = mController->GetValue( SuperCamController::leftStickY );
+            // Right stick / touch camera drag: forward/back.
             rz = mController->GetAxisValue( SuperCamController::stickY );
             camToggle = mController->GetValue( SuperCamController::cameraToggle ) > 0.5f;
             selectBtn = mController->GetValue( SuperCamController::A ) > 0.5f;
         }
+#if defined(RAD_ANDROID)
+        // Touch camera-toggle button resets while adjusting
+        // (SuperCamCentral leaves the request for us here).
+        if ( TouchCameraController::GetInstance().ConsumeCameraToggleRequest() )
+        {
+            camToggle = true;
+        }
+#endif
         const float ADJ_DEAD = 0.18f;
         if ( rmt::Fabs( lx ) < ADJ_DEAD ) lx = 0.0f;
         if ( rmt::Fabs( ly ) < ADJ_DEAD ) ly = 0.0f;
@@ -321,6 +334,17 @@ void FirstPersonCam::Update( unsigned int milliseconds )
         if ( sAdjY >  0.60f ) sAdjY =  0.60f;
         if ( sAdjZ < -0.60f ) sAdjZ = -0.60f;
         if ( sAdjZ >  0.80f ) sAdjZ =  0.80f;
+        // Axis proof in the gamelog, throttled while adjusting.
+        static float sAdjLogTimer = 0.0f;
+        sAdjLogTimer += dt;
+        if ( ( lx != 0.0f || ly != 0.0f || rz != 0.0f ) &&
+             sAdjLogTimer >= 0.5f )
+        {
+            sAdjLogTimer = 0.0f;
+            GameLog_Recordf( "Camera",
+                "FP adjust axes left=(%.2f,%.2f) rightY=%.2f offset=(%.3f,%.3f,%.3f)",
+                lx, ly, rz, sAdjX, sAdjY, sAdjZ );
+        }
         if ( camToggle && !sPrevCameraToggle && !sAdjustWaitRelease )
         {
             sAdjX = sAdjY = sAdjZ = 0.0f;
@@ -335,7 +359,9 @@ void FirstPersonCam::Update( unsigned int milliseconds )
         {
             SaveAdjustView( "exit" );
             sAdjusting = false;
-            GetInputManager()->SetGameState( Input::ACTIVE_FIRST_PERSON );
+            // ANIM_CAM only exits via DEACTIVE_ANIM_CAM; setting
+            // FIRST_PERSON directly was forced back to ANIM_CAM.
+            GetInputManager()->SetGameState( Input::DEACTIVE_ANIM_CAM );
             GameLog_Recordf( "Camera", "FP adjust exit vehicle=%s", sAdjKey );
         }
         sPrevCameraToggle = camToggle;
