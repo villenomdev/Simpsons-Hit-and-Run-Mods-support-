@@ -254,7 +254,7 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     // Reduced look sensitivity, first person only (outside FP the
     // normal camera sensitivity is untouched). Quadratic response
     // keeps small stick movements fine.
-    const float LOOK_SPEED = rmt::DegToRadian( 50.0f ); // per second at full deflection
+    const float LOOK_SPEED = rmt::DegToRadian( 70.0f ); // per second at full deflection
     const float MAX_PITCH = rmt::DegToRadian( inCar ? 45.0f : 80.0f );
     const float MAX_YAW_CAR = rmt::DegToRadian( 150.0f );
 
