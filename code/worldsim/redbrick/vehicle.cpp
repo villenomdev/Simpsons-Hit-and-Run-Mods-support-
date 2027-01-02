@@ -4214,6 +4214,33 @@ const rmt::Vector& Vehicle::GetDriverLocation( void ) const
 {
     return mDriverLocation;
 }
+
+// First-person eye offset relative to the vehicle position: the
+// seated driver's animated head joint when there is a driver, so
+// the eye sits where the game seats the character in any car.
+// Without a driver, fall back to a generic seat height.
+void Vehicle::GetFirstPersonPosition( rmt::Vector* position )
+{
+    if ( position == NULL )
+    {
+        return;
+    }
+    rmt::Vector vehiclePos;
+    GetPosition( &vehiclePos );
+    if ( mpDriver != NULL && mpDriver->GetPuppet() != NULL &&
+         mpDriver->GetPuppet()->GetPose() != NULL )
+    {
+        poser::Pose* pose = mpDriver->GetPuppet()->GetPose();
+        rmt::Vector head = pose->GetJoint( 17 )->GetWorldMatrix().Row( 3 );
+        head.y += 0.05f;
+        position->Sub( head, vehiclePos );
+        return;
+    }
+    rmt::Vector heading;
+    GetHeading( &heading );
+    heading.Scale( -0.3f );
+    position->Set( heading.x, 0.95f, heading.z );
+}
 //=============================================================================
 // Vehicle::PreReactToCollision
 //=============================================================================

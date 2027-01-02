@@ -374,7 +374,7 @@ public:
     virtual bool IsUnstable(); 
     virtual bool IsQuickTurn();
     virtual bool IsInReverse();
-    virtual void GetFirstPersonPosition( rmt::Vector* position ) {};
+    virtual void GetFirstPersonPosition( rmt::Vector* position );
     virtual void GetTerrainIntersect( rmt::Vector& pos, rmt::Vector& normal ) const;
 
 
