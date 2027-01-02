@@ -119,7 +119,7 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenOptions" );
 
 
 
-    // Setup Gamelog menu item, placed directly below View Credits
+    // Setup Gamelog menu item, placed below Mods, above First Person
     Scrooby::Text* gamelogText = pGroup->GetText( "DisplayMode" );
     if( gamelogText != NULL )
     {
@@ -150,7 +150,7 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenOptions" );
             gamelogText->SetBoundingBoxSize( targetWidth, targetHeight );
             gamelogText->SetHorizontalJustification( creditsText->GetHorizontalJustification() );
             gamelogText->SetVerticalJustification( creditsText->GetVerticalJustification() );
-            gamelogText->SetPositionOfCenter( cCenterX, cCenterY + spacingY );
+            gamelogText->SetPositionOfCenter( cCenterX, cCenterY + 2 * spacingY );
             gamelogText->SetColour( creditsText->GetColour() );
             gamelogText->SetAlpha( 1.0f );
         }
@@ -171,9 +171,7 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenOptions" );
         arrowR->SetVisible( false );
     }
 
-    m_pMenu->AddMenuItem( gamelogText );
-
-    // Setup Mods menu item, placed directly below Gamelog
+    // Setup Mods menu item, placed directly below View Credits
     Scrooby::Text* modsText = pGroup->GetText( "Display" );
     if( modsText != NULL )
     {
@@ -204,7 +202,7 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenOptions" );
             modsText->SetBoundingBoxSize( targetWidth, targetHeight );
             modsText->SetHorizontalJustification( creditsText->GetHorizontalJustification() );
             modsText->SetVerticalJustification( creditsText->GetVerticalJustification() );
-            modsText->SetPositionOfCenter( cCenterX, cCenterY + 2 * spacingY );
+            modsText->SetPositionOfCenter( cCenterX, cCenterY + spacingY );
             modsText->SetColour( creditsText->GetColour() );
             modsText->SetAlpha( 1.0f );
         }
@@ -216,10 +214,10 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenOptions" );
     }
 
     m_pMenu->AddMenuItem( modsText );
+    m_pMenu->AddMenuItem( gamelogText );
 
-    // Built-in First Person Camera / Car Interiors toggles, reusing the
-    // hidden DisplayMode_Value text (no free text element on this page).
-    // Select toggles first person; Left/Right toggles car interiors.
+    // Built-in First Person Camera toggle, reusing the hidden
+    // DisplayMode_Value text (no free text element on this page).
     {
         Scrooby::Text* fpText = pGroup->GetText( "DisplayMode_Value" );
         Scrooby::Text* creditsText = pGroup->GetText( "ViewCredits" );
@@ -238,7 +236,7 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenOptions" );
                 int diff = cCenterY - mCenterY;
                 if( diff < -15 && diff > -75 ) spacingY = diff;
             }
-            fpText->SetBoundingBoxSize( ( cWidth > 520 ) ? cWidth : 520, ( cHeight > 32 ) ? cHeight : 32 );
+            fpText->SetBoundingBoxSize( ( cWidth > 320 ) ? cWidth : 320, ( cHeight > 32 ) ? cHeight : 32 );
             fpText->SetHorizontalJustification( creditsText->GetHorizontalJustification() );
             fpText->SetVerticalJustification( creditsText->GetVerticalJustification() );
             fpText->SetPositionOfCenter( cCenterX, cCenterY + 3 * spacingY );
@@ -609,8 +607,8 @@ void CGuiScreenOptions::HandleMessage
                     }
                     else if( m_pMenu->GetSelection() == MENU_ITEM_FIRST_PERSON )
                     {
-                        bool on = !GetAndroidConfigurationManager()->IsCarInteriorsEnabled();
-                        GetAndroidConfigurationManager()->SetCarInteriorsEnabled( on );
+                        bool on = !GetAndroidConfigurationManager()->IsFirstPersonCameraEnabled();
+                        GetAndroidConfigurationManager()->SetFirstPersonCameraEnabled( on );
                         GetAndroidConfigurationManager()->Save();
                         this->UpdateFirstPersonDisplay();
                         GetEventManager()->TriggerEvent( EVENT_FE_MENU_SELECT );
@@ -884,7 +882,7 @@ CGuiScreenOptions::UpdateGamelogDisplay()
                 gamelogText->SetBoundingBoxSize( targetWidth, targetHeight );
                 gamelogText->SetHorizontalJustification( creditsText->GetHorizontalJustification() );
                 gamelogText->SetVerticalJustification( creditsText->GetVerticalJustification() );
-                gamelogText->SetPositionOfCenter( cCenterX, cCenterY + spacingY );
+                gamelogText->SetPositionOfCenter( cCenterX, cCenterY + 2 * spacingY );
                 gamelogText->SetColour( creditsText->GetColour() );
                 gamelogText->SetAlpha( 1.0f );
                 gamelogText->SetString( 0, GameLog::IsEnabled() ? "Gamelog (On)" : "Gamelog (Off)" );
@@ -904,9 +902,8 @@ CGuiScreenOptions::UpdateFirstPersonDisplay()
     Scrooby::Text* fpText = pGroup->GetText( "DisplayMode_Value" );
     if( fpText == NULL ) return;
     char buf[96];
-    snprintf( buf, sizeof(buf), "First Person (%s) Interiors (%s)",
-        GetAndroidConfigurationManager()->IsFirstPersonCameraEnabled() ? "On" : "Off",
-        GetAndroidConfigurationManager()->IsCarInteriorsEnabled() ? "On" : "Off" );
+    snprintf( buf, sizeof(buf), "First Person (%s)",
+        GetAndroidConfigurationManager()->IsFirstPersonCameraEnabled() ? "On" : "Off" );
     fpText->SetString( 0, buf );
     fpText->SetVisible( true );
 }
@@ -948,7 +945,7 @@ CGuiScreenOptions::UpdateModsDisplay()
                 modsText->SetBoundingBoxSize( targetWidth, targetHeight );
                 modsText->SetHorizontalJustification( creditsText->GetHorizontalJustification() );
                 modsText->SetVerticalJustification( creditsText->GetVerticalJustification() );
-                modsText->SetPositionOfCenter( cCenterX, cCenterY + 2 * spacingY );
+                modsText->SetPositionOfCenter( cCenterX, cCenterY + spacingY );
                 modsText->SetColour( creditsText->GetColour() );
                 modsText->SetAlpha( 1.0f );
 
