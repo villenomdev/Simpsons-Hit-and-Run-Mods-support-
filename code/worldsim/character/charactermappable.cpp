@@ -33,7 +33,7 @@ Return:         CharacterMappable
 */
 CharacterMappable::CharacterMappable( void )
 :
-Mappable(Input::ACTIVE_GAMEPLAY),
+Mappable(Input::ACTIVE_GAMEPLAY | Input::ACTIVE_FIRST_PERSON),
 mpCharacterController( 0 )
 {
 }
