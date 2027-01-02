@@ -160,11 +160,6 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenOptions" );
     }
 
     // Hide unused DisplayMode elements
-    Scrooby::Text* displayModeValue = pGroup->GetText( "DisplayMode_Value" );
-    if( displayModeValue != NULL )
-    {
-        displayModeValue->SetVisible( false );
-    }
     Scrooby::Sprite* arrowL = pGroup->GetSprite( "DisplayMode_ArrowL" );
     if( arrowL != NULL )
     {
@@ -222,6 +217,38 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenOptions" );
 
     m_pMenu->AddMenuItem( modsText );
 
+    // Built-in First Person Camera / Car Interiors toggles, reusing the
+    // hidden DisplayMode_Value text (no free text element on this page).
+    // Select toggles first person; Left/Right toggles car interiors.
+    {
+        Scrooby::Text* fpText = pGroup->GetText( "DisplayMode_Value" );
+        Scrooby::Text* creditsText = pGroup->GetText( "ViewCredits" );
+        Scrooby::Text* moviesText = pGroup->GetText( "ViewMovies" );
+        if( fpText != NULL && creditsText != NULL )
+        {
+            int cWidth = 0, cHeight = 0;
+            creditsText->GetBoundingBoxSize( cWidth, cHeight );
+            int cCenterX = 0, cCenterY = 0;
+            creditsText->GetBoundingBoxCenter( cCenterX, cCenterY );
+            int spacingY = -38;
+            if( moviesText != NULL )
+            {
+                int mCenterX = 0, mCenterY = 0;
+                moviesText->GetBoundingBoxCenter( mCenterX, mCenterY );
+                int diff = cCenterY - mCenterY;
+                if( diff < -15 && diff > -75 ) spacingY = diff;
+            }
+            fpText->SetBoundingBoxSize( ( cWidth > 520 ) ? cWidth : 520, ( cHeight > 32 ) ? cHeight : 32 );
+            fpText->SetHorizontalJustification( creditsText->GetHorizontalJustification() );
+            fpText->SetVerticalJustification( creditsText->GetVerticalJustification() );
+            fpText->SetPositionOfCenter( cCenterX, cCenterY + 3 * spacingY );
+            fpText->SetColour( creditsText->GetColour() );
+            fpText->SetAlpha( 1.0f );
+            fpText->SetVisible( true );
+        }
+        m_pMenu->AddMenuItem( fpText );
+    }
+
 #ifdef RAD_DEMO
     m_pMenu->SetMenuItemEnabled( MENU_ITEM_VIEW_MOVIES, false );
     m_pMenu->SetMenuItemEnabled( MENU_ITEM_VIEW_CREDITS, false );
@@ -230,7 +257,7 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenOptions" );
 #ifndef RAD_PC
     // Center the 6 visible menu items (Controller, Sound, ViewMovies, ViewCredits, Gamelog, Mods)
     pGroup->ResetTransformation();
-    pGroup->Translate( 0, 36 );
+    pGroup->Translate( 0, 54 );
 #endif
 
     // get cheats page, if included
@@ -580,6 +607,14 @@ void CGuiScreenOptions::HandleMessage
                         this->UpdateGamelogDisplay();
                         GetEventManager()->TriggerEvent( EVENT_FE_MENU_SELECT );
                     }
+                    else if( m_pMenu->GetSelection() == MENU_ITEM_FIRST_PERSON )
+                    {
+                        bool on = !GetAndroidConfigurationManager()->IsCarInteriorsEnabled();
+                        GetAndroidConfigurationManager()->SetCarInteriorsEnabled( on );
+                        GetAndroidConfigurationManager()->Save();
+                        this->UpdateFirstPersonDisplay();
+                        GetEventManager()->TriggerEvent( EVENT_FE_MENU_SELECT );
+                    }
                     else if( m_pMenu->GetSelection() == MENU_ITEM_MODS )
                     {
                         int dir = ( message == GUI_MSG_CONTROLLER_RIGHT ) ? 1 : -1;
@@ -641,6 +676,15 @@ void CGuiScreenOptions::HandleMessage
                         this->UpdateGamelogDisplay();
                         GetEventManager()->TriggerEvent( EVENT_FE_MENU_SELECT );
 
+                        break;
+                    }
+                    case MENU_ITEM_FIRST_PERSON:
+                    {
+                        bool on = !GetAndroidConfigurationManager()->IsFirstPersonCameraEnabled();
+                        GetAndroidConfigurationManager()->SetFirstPersonCameraEnabled( on );
+                        GetAndroidConfigurationManager()->Save();
+                        this->UpdateFirstPersonDisplay();
+                        GetEventManager()->TriggerEvent( EVENT_FE_MENU_SELECT );
                         break;
                     }
                     case MENU_ITEM_MODS:
@@ -746,6 +790,7 @@ void CGuiScreenOptions::InitIntro()
     this->SetButtonVisible( BUTTON_ICON_ACCEPT, true );
     this->UpdateGamelogDisplay();
     this->UpdateModsDisplay();
+    this->UpdateFirstPersonDisplay();
 }
 
 
@@ -765,6 +810,7 @@ void CGuiScreenOptions::InitRunning()
 {
     this->UpdateGamelogDisplay();
     this->UpdateModsDisplay();
+    this->UpdateFirstPersonDisplay();
 }
 
 
@@ -846,6 +892,23 @@ CGuiScreenOptions::UpdateGamelogDisplay()
             }
         }
     }
+}
+
+void
+CGuiScreenOptions::UpdateFirstPersonDisplay()
+{
+    Scrooby::Page* pPage = m_pScroobyScreen->GetPage( "Options" );
+    if( pPage == NULL ) return;
+    Scrooby::Group* pGroup = pPage->GetGroup( "Menu" );
+    if( pGroup == NULL ) return;
+    Scrooby::Text* fpText = pGroup->GetText( "DisplayMode_Value" );
+    if( fpText == NULL ) return;
+    char buf[96];
+    snprintf( buf, sizeof(buf), "First Person (%s) Interiors (%s)",
+        GetAndroidConfigurationManager()->IsFirstPersonCameraEnabled() ? "On" : "Off",
+        GetAndroidConfigurationManager()->IsCarInteriorsEnabled() ? "On" : "Off" );
+    fpText->SetString( 0, buf );
+    fpText->SetVisible( true );
 }
 
 void

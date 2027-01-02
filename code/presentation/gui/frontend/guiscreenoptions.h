@@ -57,6 +57,7 @@ private:
     void UpdateCheatsDisplay( int cheatID );
     void UpdateGamelogDisplay();
     void UpdateModsDisplay();
+    void UpdateFirstPersonDisplay();
     void EnterModsMenu();
     void ExitModsMenu();
     void UpdateModsMenuDisplay();
@@ -79,6 +80,7 @@ private:
         MENU_ITEM_VIEW_CREDITS,
         MENU_ITEM_GAMELOG,
         MENU_ITEM_MODS,
+        MENU_ITEM_FIRST_PERSON,
 
         NUM_MENU_ITEMS
     };
