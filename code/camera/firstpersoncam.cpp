@@ -202,16 +202,21 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     // stickX/stickY through SuperCamController.
     float stickX = mController ? mController->GetAxisValue( SuperCamController::stickX ) : 0.0f;
     float stickY = mController ? mController->GetAxisValue( SuperCamController::stickY ) : 0.0f;
-    const float LOOK_SPEED = rmt::DegToRadian( 150.0f ); // per second at full deflection
+    // Reduced look sensitivity, first person only (outside FP the
+    // normal camera sensitivity is untouched). Quadratic response
+    // keeps small stick movements fine.
+    const float LOOK_SPEED = rmt::DegToRadian( 85.0f ); // per second at full deflection
     const float MAX_PITCH = rmt::DegToRadian( inCar ? 45.0f : 80.0f );
     const float MAX_YAW_CAR = rmt::DegToRadian( 150.0f );
 
     if ( stickX != 0.0f || stickY != 0.0f )
     {
         mIdleSeconds = 0.0f;
-        mYaw -= stickX * LOOK_SPEED * dt;
+        float curveX = stickX * rmt::Fabs( stickX );
+        float curveY = stickY * rmt::Fabs( stickY );
+        mYaw -= curveX * LOOK_SPEED * dt;
         float invert = GetSuperCamManager()->GetSCC( GetPlayerID() )->IsInvertedCameraEnabled() ? 1.0f : -1.0f;
-        mPitch -= invert * stickY * LOOK_SPEED * dt; // matches original elevation mapping
+        mPitch -= invert * curveY * LOOK_SPEED * dt; // matches original elevation mapping
         if ( mPitch > MAX_PITCH ) mPitch = MAX_PITCH;
         if ( mPitch < -MAX_PITCH ) mPitch = -MAX_PITCH;
         if ( inCar )
@@ -286,11 +291,10 @@ void FirstPersonCam::Update( unsigned int milliseconds )
     }
     else
     {
-        float zoom = mController ? mController->GetValue( SuperCamController::zToggle ) : 0.0f;
-        float FOV = GetFOV();
-        float timeMod = milliseconds / 16.0f;
-        FilterFov( zoom, FIRST_PERSON_CAM_MIN_FOV, FIRST_PERSON_CAM_MAX_FOV, FOV, mFOVDelta, SUPERCAM_DEFAULT_FOV_LAG, timeMod );
-        SetFOV( FOV );
+        // No zoom toggle in first person: the reverse button (LT/L2)
+        // is also mapped to CameraZoom, and braking must not zoom
+        // the view forward. Fixed default FOV.
+        SetFOV( FIRST_PERSON_CAM_MAX_FOV );
     }
 
     // Hide the player's own body on foot so the head/shoulders do
