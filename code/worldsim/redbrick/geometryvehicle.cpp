@@ -67,34 +67,22 @@ struct FirstPersonGlassCallback : public tDrawable::ShaderCallback
 {
     bool clear;
     int matched;
-    char firstName[ 64 ];
-    explicit FirstPersonGlassCallback( bool c ) : clear( c ), matched( 0 )
+    unsigned int firstUID;
+    explicit FirstPersonGlassCallback( bool c )
+        : clear( c ), matched( 0 ), firstUID( 0 )
     {
-        firstName[ 0 ] = '\0';
     }
     virtual tShader* Process( tShader* shader )
     {
         if( shader == NULL ) return shader;
-        const char* name = shader->GetName();
-        if( name == NULL ) return shader;
-        char lower[ 128 ];
-        int i = 0;
-        for( ; name[ i ] && i < 127; ++i )
-            lower[ i ] = (char)tolower( (unsigned char)name[ i ] );
-        lower[ i ] = '\0';
-        // Round 105: the game's glass shaders are authored with the
-        // misspelling "Windsheild*_m" (cFire_v: WindsheildTx_m), so
-        // matching only the correct spelling found zero shaders on
-        // every vehicle and the windshield stayed opaque in FP.
-        if( strstr( lower, "glass" ) || strstr( lower, "window" ) ||
-            strstr( lower, "windshield" ) || strstr( lower, "windscreen" ) ||
-            strstr( lower, "windsheild" ) )
+        // Round 106: release builds strip entity names, so the old
+        // name match (even with the game's "Windsheild" misspelling)
+        // compared against "NO_NAME_TEXT" and matched zero shaders
+        // on every vehicle. Glass is now marked at load time in
+        // tShader::mVehicleGlass, while the authored names exist.
+        if( shader->mVehicleGlass )
         {
-            if( matched == 0 )
-            {
-                strncpy( firstName, name, sizeof( firstName ) - 1 );
-                firstName[ sizeof( firstName ) - 1 ] = '\0';
-            }
+            if( matched == 0 ) firstUID = (unsigned int)shader->GetUID();
             ++matched;
             shader->SetInt( PDDI_SP_BLENDMODE, PDDI_BLEND_ALPHA );
             shader->SetInt( PDDI_SP_EMISSIVEALPHA, clear ? 45 : 255 );
@@ -1145,10 +1133,9 @@ END_PROFILE("GeometryVehicle::Ghost")
             }
             mGlassClearedForFirstPerson = firstPerson;
             GameLog_Recordf( "Camera",
-                "FP glass %s: vehicleID=%d glassShaders=%d firstShader=%s",
+                "FP glass %s: vehicleID=%d glassShaders=%d firstGlassUID=%08x",
                 firstPerson ? "transparent" : "restored",
-                (int)mVehicleOwner->mVehicleID, cb.matched,
-                cb.firstName[ 0 ] ? cb.firstName : "(none)" );
+                (int)mVehicleOwner->mVehicleID, cb.matched, cb.firstUID );
         }
     }
 

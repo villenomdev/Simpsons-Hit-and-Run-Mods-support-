@@ -4341,10 +4341,44 @@ void Vehicle::GetFirstPersonPosition( rmt::Vector* position )
         }
     }
     // Driver seat joint in vehicle space, eye height above it,
-    // pulled back a little, transformed to world offset.
+    // pulled back a little, transformed to world offset. This is
+    // the path the player actually takes: mpDriver is the NPC
+    // driver, never the player, so the head-joint branch above
+    // does not run for the player and its tall-vehicle rule and
+    // FP eye log never fired (gamelog_0_bi62: no FP eye line).
     rmt::Vector seat = mDriverLocation;
-    seat.y += 0.75f;
-    seat.z -= 0.45f;
+    const rmt::Vector seatJoint = seat;
+    if( mExtents.y > 1.15f )
+    {
+        // Tall vehicle (fire truck cab): seat+0.75 pulled 0.45 back
+        // sat below/behind the windshield, facing cab panels.
+        // General rule by vehicle size: eye at windshield height,
+        // forward at the seat joint instead of behind it.
+        seat.y += 1.10f;
+        seat.z += 0.05f;
+    }
+    else
+    {
+        seat.y += 0.75f;
+        seat.z -= 0.45f;
+    }
+    {
+        static const Vehicle* sLastLoggedSeatVehicle = NULL;
+        if( sLastLoggedSeatVehicle != this )
+        {
+            sLastLoggedSeatVehicle = this;
+            GameLog_Recordf( "Camera",
+                "FP eye vehicle=%s id=%d seat=(%.2f,%.2f,%.2f) passenger=(%.2f,%.2f,%.2f) eyeLocal=(%.2f,%.2f,%.2f) extents=(%.2f,%.2f,%.2f) driver=%d tall=%d",
+                mName ? mName : "(null)", (int)mVehicleID,
+                seatJoint.x, seatJoint.y, seatJoint.z,
+                mPassengerLocation.x, mPassengerLocation.y,
+                mPassengerLocation.z,
+                seat.x, seat.y, seat.z,
+                mExtents.x, mExtents.y, mExtents.z,
+                mpDriver != NULL ? 1 : 0,
+                mExtents.y > 1.15f ? 1 : 0 );
+        }
+    }
     seat.Transform( mTransform );
     position->Sub( seat, vehiclePos );
 }
