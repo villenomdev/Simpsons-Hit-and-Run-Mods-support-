@@ -84,6 +84,7 @@ void AndroidConfigurationManager::SetDefaults()
     m_enableGamelog = true;
     m_firstPersonCamera = false;
     m_firstPersonSensitivity = 5;
+    m_numFpViewOffsets = 0;
     strncpy( m_modsPath, "/storage/emulated/0/Simpsons Hit and Run/mods", sizeof( m_modsPath ) );
     m_modsPath[ sizeof( m_modsPath ) - 1 ] = '\0';
     m_activeMod[ 0 ] = '\0';
@@ -316,10 +317,82 @@ void AndroidConfigurationManager::SetFirstPersonCameraEnabled( bool enabled )
 void AndroidConfigurationManager::SetFirstPersonSensitivity( int sensitivity )
 {
     if( sensitivity < 1 ) sensitivity = 1;
-    if( sensitivity > 10 ) sensitivity = 10;
+    if( sensitivity > 13 ) sensitivity = 13;
     if( m_firstPersonSensitivity == sensitivity ) return;
     m_firstPersonSensitivity = sensitivity;
     m_dirty = true;
+}
+
+static void SanitizeFpViewKey( const char* key, char* out, int outSize )
+{
+    int j = 0;
+    if( key != NULL )
+    {
+        for( int i = 0; key[ i ] != '\0' && j < outSize - 1; ++i )
+        {
+            char c = key[ i ];
+            bool ok = ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) ||
+                      ( c >= '0' && c <= '9' ) || c == '_' || c == '-';
+            out[ j++ ] = ok ? c : '_';
+        }
+    }
+    if( j == 0 ) { strncpy( out, "onfoot", outSize ); j = 6; }
+    out[ j < outSize ? j : outSize - 1 ] = '\0';
+}
+
+static float ClampFpView( float v, float lo, float hi )
+{
+    if( v < lo ) return lo;
+    if( v > hi ) return hi;
+    return v;
+}
+
+bool AndroidConfigurationManager::GetFirstPersonViewOffset
+( const char* key, float& x, float& y, float& z ) const
+{
+    char clean[ 64 ];
+    SanitizeFpViewKey( key, clean, sizeof( clean ) );
+    for( int i = 0; i < m_numFpViewOffsets; ++i )
+    {
+        if( strcmp( m_fpViewOffsets[ i ].key, clean ) == 0 )
+        {
+            x = m_fpViewOffsets[ i ].x;
+            y = m_fpViewOffsets[ i ].y;
+            z = m_fpViewOffsets[ i ].z;
+            return true;
+        }
+    }
+    x = y = z = 0.0f;
+    return false;
+}
+
+void AndroidConfigurationManager::SetFirstPersonViewOffset
+( const char* key, float x, float y, float z )
+{
+    char clean[ 64 ];
+    SanitizeFpViewKey( key, clean, sizeof( clean ) );
+    x = ClampFpView( x, -0.60f, 0.60f );
+    y = ClampFpView( y, -0.50f, 0.60f );
+    z = ClampFpView( z, -0.60f, 0.80f );
+    for( int i = 0; i < m_numFpViewOffsets; ++i )
+    {
+        if( strcmp( m_fpViewOffsets[ i ].key, clean ) == 0 )
+        {
+            m_fpViewOffsets[ i ].x = x;
+            m_fpViewOffsets[ i ].y = y;
+            m_fpViewOffsets[ i ].z = z;
+            m_dirty = true;
+            return;
+        }
+    }
+    if( m_numFpViewOffsets < 64 )
+    {
+        FirstPersonViewOffset& e = m_fpViewOffsets[ m_numFpViewOffsets++ ];
+        strncpy( e.key, clean, sizeof( e.key ) - 1 );
+        e.key[ sizeof( e.key ) - 1 ] = '\0';
+        e.x = x; e.y = y; e.z = z;
+        m_dirty = true;
+    }
 }
 
 void AndroidConfigurationManager::SetModsPath( const char* path )
@@ -541,8 +614,17 @@ void AndroidConfigurationManager::WriteConfigurationFile()
     fprintf( file, "enable_gamelog=%s\n", m_enableGamelog ? "true" : "false" );
     fprintf( file, "# first_person_camera: true/false (built-in first person camera in the camera cycle, no mod needed)\n" );
     fprintf( file, "first_person_camera=%s\n", m_firstPersonCamera ? "true" : "false" );
-    fprintf( file, "# first_person_sensitivity: 1-10 (first person look speed, 5 = default)\n" );
+    fprintf( file, "# first_person_sensitivity: 1-13 (first person look speed, 5 = default)\n" );
     fprintf( file, "first_person_sensitivity=%d\n", m_firstPersonSensitivity );
+    fprintf( file, "# fp_view_<vehicle>: Adjust First Person View eye offset (lateral,height,forward) per vehicle\n" );
+    for( int i = 0; i < m_numFpViewOffsets; ++i )
+    {
+        fprintf( file, "fp_view_%s=%.3f,%.3f,%.3f\n",
+                 m_fpViewOffsets[ i ].key,
+                 m_fpViewOffsets[ i ].x,
+                 m_fpViewOffsets[ i ].y,
+                 m_fpViewOffsets[ i ].z );
+    }
 
     fclose( file );
 }
@@ -688,8 +770,17 @@ void AndroidConfigurationManager::ParseLine( const char* line )
     {
         int sensitivity = atoi( value );
         if( sensitivity < 1 ) sensitivity = 1;
-        if( sensitivity > 10 ) sensitivity = 10;
+        if( sensitivity > 13 ) sensitivity = 13;
         m_firstPersonSensitivity = sensitivity;
+    }
+    else if( strncmp( key, "fp_view_", 8 ) == 0 && key[ 8 ] != '\0' )
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if( sscanf( value, "%f,%f,%f", &x, &y, &z ) == 3 )
+        {
+            this->SetFirstPersonViewOffset( key + 8, x, y, z );
+            m_dirty = false;
+        }
     }
 }
 

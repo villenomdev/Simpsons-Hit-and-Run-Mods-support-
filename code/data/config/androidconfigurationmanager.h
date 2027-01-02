@@ -19,6 +19,10 @@ public:
     bool IsGamelogEnabled() const;
     bool IsFirstPersonCameraEnabled() const;
     int GetFirstPersonSensitivity() const;
+    // Adjust First Person View: saved eye offset per vehicle
+    // (key = vehicle name, mods included; "onfoot" on foot).
+    bool GetFirstPersonViewOffset( const char* key, float& x, float& y, float& z ) const;
+    void SetFirstPersonViewOffset( const char* key, float x, float y, float z );
     const char* GetModsPath() const;
     const char* GetActiveMod() const;
     const char* GetActiveMod2() const;
@@ -65,6 +69,13 @@ private:
     bool m_enableGamelog;
     bool m_firstPersonCamera;
     int m_firstPersonSensitivity;
+    struct FirstPersonViewOffset
+    {
+        char key[ 64 ];
+        float x, y, z;
+    };
+    FirstPersonViewOffset m_fpViewOffsets[ 64 ];
+    int m_numFpViewOffsets;
     bool m_dirty;
 
     char m_modsPath[ 512 ];
